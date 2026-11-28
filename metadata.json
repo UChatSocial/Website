@@ -1,0 +1,6 @@
+{
+  "name": "UChat — Private Real-Time Messaging",
+  "description": "Fast, private, real-time messaging and HD WebRTC calls for Android and Desktop Web. Connect by @username with local-first speed and instant QR-linked desktop access.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
