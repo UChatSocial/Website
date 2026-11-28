@@ -1,41 +1,9 @@
-import { ArrowDown, ArrowRight, ArrowUpRight, Globe, Smartphone } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, Globe, Smartphone } from 'lucide-react';
 import { HeroMockup } from '../components/HeroMockup';
 import { PairingPreview } from '../components/PairingPreview';
 import { UCHAT_WEB_URL } from '../components/Navbar';
 
-interface HomePageProps {
-  onNavigate: (path: string, hash?: string) => void;
-}
-
-const PRIVACY_PILLARS = [
-  {
-    title: 'Optional read receipts',
-    detail:
-      'Decide whether contacts see double-tick read confirmations. Toggle read receipts on or off anytime directly from your privacy settings.',
-  },
-  {
-    title: '@username discoverability control',
-    detail:
-      'Connect without sharing a phone number. Disable public @username search whenever you prefer to keep your profile reachable only by existing contacts.',
-  },
-  {
-    title: 'Local-first device storage',
-    detail:
-      'Messages are cached directly on your Android device and inside your desktop browser IndexedDB storage for instant opening and zero cloud waiting.',
-  },
-  {
-    title: 'Ephemeral phone-to-web history sync',
-    detail:
-      'When linking a new desktop browser, temporary history batches transferred from Android are acknowledged and deleted from servers immediately after local storage.',
-  },
-  {
-    title: 'No forced third-party cloud backups',
-    detail:
-      'Your conversation archive stays under your control—never pushed into mandatory third-party cloud drives or mined for ad targeting.',
-  },
-];
-
-export function HomePage({ onNavigate }: HomePageProps) {
+export function HomePage() {
   const handleScrollToPairing = () => {
     const element = document.getElementById('uchat-web');
     if (element) {
@@ -376,79 +344,6 @@ export function HomePage({ onNavigate }: HomePageProps) {
             {/* Right Interactive Pairing Preview */}
             <div className="lg:col-span-6 lg:pt-12">
               <PairingPreview />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Privacy & Architecture Highlight Section */}
-      <section
-        id="privacy-architecture"
-        className="scroll-mt-20 border-b border-[#0B2416]/10 py-20 sm:py-24 lg:py-28"
-      >
-        <div className="mx-auto max-w-6xl px-5 sm:px-8">
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-16">
-            <div className="lg:col-span-5">
-              <p className="font-mono text-xs font-medium text-[#0E7A3D]">
-                Privacy &amp; Architecture
-              </p>
-              <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0B1A13] sm:text-4xl">
-                Designed so your conversations stay yours.
-              </h2>
-              <p className="mt-4 text-base leading-relaxed text-[#50685A]">
-                UChat minimizes server retention by design. Your chat history
-                lives locally on your devices, temporary sync chunks are wiped
-                after delivery, and every privacy preference is straightforward
-                to adjust.
-              </p>
-
-              <div className="mt-8 flex flex-col items-start gap-3">
-                <a
-                  href="/privacy"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onNavigate('/privacy');
-                  }}
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-[#0E7A3D] transition-colors duration-150 hover:text-[#0B5C34]"
-                >
-                  <span>Read Full Privacy Policy</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </a>
-                <a
-                  href="/terms"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onNavigate('/terms');
-                  }}
-                  className="inline-flex items-center gap-2 text-sm font-medium text-[#0B1A13] transition-colors duration-150 hover:text-[#0E7A3D]"
-                >
-                  <span>Read Terms &amp; Conditions</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </a>
-              </div>
-            </div>
-
-            <div className="lg:col-span-7">
-              <dl className="divide-y divide-[#0B2416]/10 border-y border-[#0B2416]/10">
-                {PRIVACY_PILLARS.map((pillar, idx) => (
-                  <div
-                    key={pillar.title}
-                    className="grid grid-cols-1 gap-2 py-6 sm:grid-cols-12 sm:gap-6"
-                  >
-                    <dt className="flex items-baseline gap-3 sm:col-span-5">
-                      <span className="font-mono text-xs tabular-nums text-[#50685A]">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <span className="text-sm font-semibold text-[#0B1A13]">
-                        {pillar.title}
-                      </span>
-                    </dt>
-                    <dd className="text-sm leading-relaxed text-[#50685A] sm:col-span-7">
-                      {pillar.detail}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
             </div>
           </div>
         </div>

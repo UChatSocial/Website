@@ -367,10 +367,10 @@ export function PrivacyPolicyPage({ onNavigate }: PrivacyPolicyPageProps) {
                 Request permanent account and associated server-side data
                 deletion via in-app account controls or by contacting{' '}
                 <a
-                  href="mailto:support@uchat.app"
+                  href="mailto:services.uchat@gmail.com"
                   className="font-mono text-xs font-medium text-[#0E7A3D] hover:underline"
                 >
-                  support@uchat.app
+                  services.uchat@gmail.com
                 </a>
                 . Depending on your jurisdiction, you may also exercise rights
                 of access, correction, portability, or objection under
@@ -394,10 +394,10 @@ export function PrivacyPolicyPage({ onNavigate }: PrivacyPolicyPageProps) {
               minimum age. If you believe an underage user has created an
               account, please contact{' '}
               <a
-                href="mailto:support@uchat.app"
+                href="mailto:services.uchat@gmail.com"
                 className="font-mono text-xs font-medium text-[#0E7A3D] hover:underline"
               >
-                support@uchat.app
+                services.uchat@gmail.com
               </a>{' '}
               so we can promptly investigate and delete the account.
             </p>
@@ -421,10 +421,10 @@ export function PrivacyPolicyPage({ onNavigate }: PrivacyPolicyPageProps) {
               For questions, privacy requests, or security reports, contact the
               UChat Privacy Team at{' '}
               <a
-                href="mailto:support@uchat.app"
+                href="mailto:services.uchat@gmail.com"
                 className="font-mono text-xs font-medium text-[#0E7A3D] hover:underline"
               >
-                support@uchat.app
+                services.uchat@gmail.com
               </a>
               .
             </p>

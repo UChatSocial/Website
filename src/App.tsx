@@ -92,7 +92,7 @@ export default function App() {
           <PrivacyPolicyPage onNavigate={navigate} />
         )}
         {currentPath === '/terms' && <TermsPage onNavigate={navigate} />}
-        {currentPath === '/' && <HomePage onNavigate={navigate} />}
+        {currentPath === '/' && <HomePage />}
       </main>
 
       <Footer onNavigate={navigate} />

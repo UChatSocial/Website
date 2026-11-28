@@ -372,10 +372,10 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
               If you have questions about these Terms or wish to report abuse,
               contact us at{' '}
               <a
-                href="mailto:support@uchat.app"
+                href="mailto:services.uchat@gmail.com"
                 className="font-mono text-xs font-medium text-[#0E7A3D] hover:underline"
               >
-                support@uchat.app
+                services.uchat@gmail.com
               </a>
               .
             </p>

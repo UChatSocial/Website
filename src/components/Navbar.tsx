@@ -9,12 +9,16 @@ interface NavbarProps {
   onNavigate: (path: string, hash?: string) => void;
 }
 
-const NAV_ITEMS = [
-  { label: 'Features', hash: 'features' },
-  { label: 'UChat Web', hash: 'uchat-web' },
-  { label: 'Privacy', hash: 'privacy-architecture' },
-  { label: 'Platforms', hash: 'platforms' },
-] as const;
+const NAV_ITEMS: ReadonlyArray<{
+  label: string;
+  path: string;
+  hash?: string;
+}> = [
+  { label: 'Features', path: '/', hash: 'features' },
+  { label: 'UChat Web', path: '/', hash: 'uchat-web' },
+  { label: 'Platforms', path: '/', hash: 'platforms' },
+  { label: 'Privacy', path: '/privacy' },
+];
 
 export function Navbar({ currentPath, onNavigate }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -40,13 +44,14 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
     onNavigate('/');
   };
 
-  const handleSectionClick = (
+  const handleNavItemClick = (
     event: React.MouseEvent<HTMLAnchorElement>,
-    hash: string
+    path: string,
+    hash?: string
   ) => {
     event.preventDefault();
     setMobileMenuOpen(false);
-    onNavigate('/', hash);
+    onNavigate(path, hash);
   };
 
   const handleLegalClick = (
@@ -77,16 +82,26 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
           aria-label="Primary navigation"
           className="hidden items-center gap-8 md:flex"
         >
-          {NAV_ITEMS.map((item) => (
-            <a
-              key={item.hash}
-              href={`/#${item.hash}`}
-              onClick={(event) => handleSectionClick(event, item.hash)}
-              className="relative shrink-0 whitespace-nowrap py-1 text-sm font-medium text-[#50685A] transition-colors duration-150 hover:text-[#0B1A13] after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-[#0E7A3D] after:transition-transform after:duration-150 hover:after:scale-x-100"
-            >
-              {item.label}
-            </a>
-          ))}
+          {NAV_ITEMS.map((item) => {
+            const href = item.hash ? `/#${item.hash}` : item.path;
+            const isActive = !item.hash && currentPath === item.path;
+            return (
+              <a
+                key={item.label}
+                href={href}
+                onClick={(event) =>
+                  handleNavItemClick(event, item.path, item.hash)
+                }
+                className={`relative shrink-0 whitespace-nowrap py-1 text-sm font-medium transition-colors duration-150 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:bg-[#0E7A3D] after:transition-transform after:duration-150 ${
+                  isActive
+                    ? 'text-[#0B1A13] after:scale-x-100'
+                    : 'text-[#50685A] hover:text-[#0B1A13] after:scale-x-0 hover:after:scale-x-100'
+                }`}
+              >
+                {item.label}
+              </a>
+            );
+          })}
         </nav>
 
         {/* Zone 3: Primary CTA + Mobile Drawer Trigger */}
@@ -129,11 +144,13 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
           className="border-t border-[#0B2416]/10 bg-[#F8FAF9] px-5 pb-6 pt-4 md:hidden"
         >
           <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
-            {NAV_ITEMS.map((item) => (
+            {NAV_ITEMS.filter((item) => item.hash).map((item) => (
               <a
-                key={item.hash}
+                key={item.label}
                 href={`/#${item.hash}`}
-                onClick={(event) => handleSectionClick(event, item.hash)}
+                onClick={(event) =>
+                  handleNavItemClick(event, item.path, item.hash)
+                }
                 className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#0B1A13] transition-colors duration-150 hover:bg-[#EBF2EE]"
               >
                 {item.label}

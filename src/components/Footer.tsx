@@ -100,10 +100,10 @@ export function Footer({ onNavigate }: FooterProps) {
               <ul className="mt-3.5 space-y-2.5 text-sm text-[#50685A]">
                 <li>
                   <a
-                    href="mailto:support@uchat.app"
+                    href="mailto:services.uchat@gmail.com"
                     className="font-mono text-xs text-[#0B1A13] transition-colors duration-150 hover:text-[#0E7A3D]"
                   >
-                    support@uchat.app
+                    services.uchat@gmail.com
                   </a>
                 </li>
                 <li className="text-xs leading-relaxed text-[#50685A]">
