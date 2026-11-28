@@ -44,7 +44,7 @@ const INITIAL_THREADS: ChatThread[] = [
     name: 'Maya Chen',
     handle: '@maya.chen',
     initials: 'MC',
-    avatarBg: 'bg-[#123826] text-[#25D366]',
+    avatarBg: 'bg-[#E3F6EA] text-[#0E7A3D]',
     subtitle: 'Synced on Desktop & Android',
     lastTime: '14:22',
     hasActiveCall: true,
@@ -60,7 +60,10 @@ const INITIAL_THREADS: ChatThread[] = [
         sender: 'me',
         voiceNote: {
           duration: '0:18',
-          bars: [28, 52, 76, 44, 90, 66, 38, 84, 96, 62, 48, 72, 88, 56, 40, 68, 82, 46, 58, 34],
+          bars: [
+            28, 52, 76, 44, 90, 66, 38, 84, 96, 62, 48, 72, 88, 56, 40, 68, 82,
+            46, 58, 34,
+          ],
         },
         time: '14:21',
         read: true,
@@ -80,7 +83,7 @@ const INITIAL_THREADS: ChatThread[] = [
     name: 'Arjun Patel',
     handle: '@arjun.dev',
     initials: 'AP',
-    avatarBg: 'bg-[#112A24] text-[#7FE0A3]',
+    avatarBg: 'bg-[#E6F2EC] text-[#0B5C34]',
     subtitle: 'Direct chat · @username',
     lastTime: '13:48',
     messages: [
@@ -144,7 +147,7 @@ export function HeroMockup() {
   const [voiceProgress, setVoiceProgress] = useState(35);
   const [callMuted, setCallMuted] = useState(false);
   const [videoEnabled, setVideoEnabled] = useState(true);
-  const [callElapsedSeconds, setCallElapsedSeconds] = useState(252); // 04:12
+  const [callElapsedSeconds, setCallElapsedSeconds] = useState(252);
   const [draft, setDraft] = useState('');
 
   const activeThread =
@@ -243,20 +246,22 @@ export function HeroMockup() {
   return (
     <div className="relative w-full pb-6 lg:pb-10">
       {/* Desktop Web Client Frame */}
-      <div className="overflow-hidden rounded-2xl border border-[#E9F2EC]/12 bg-[#0D1612] shadow-2xl shadow-black/50">
+      <div className="overflow-hidden rounded-2xl border border-[#0B2416]/12 bg-white shadow-xl shadow-[#0B2416]/8">
         {/* Window Top Chrome */}
-        <div className="flex items-center justify-between border-b border-[#E9F2EC]/8 bg-[#0A130F] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-[#0B2416]/8 bg-[#F4F8F6] px-4 py-3">
           <div className="flex items-center gap-2.5">
             <UChatLogo size={20} />
-            <span className="text-xs font-semibold text-white">UChat Web</span>
-            <span className="text-xs text-[#8AA796]" aria-hidden="true">
+            <span className="text-xs font-semibold text-[#0B1A13]">
+              UChat Web
+            </span>
+            <span className="text-xs text-[#50685A]" aria-hidden="true">
               ·
             </span>
-            <span className="font-mono text-[11px] text-[#8AA796]">
+            <span className="font-mono text-[11px] text-[#50685A]">
               web-uchat.pages.dev
             </span>
           </div>
-          <span className="font-mono text-[11px] tabular-nums text-[#8AA796]">
+          <span className="font-mono text-[11px] tabular-nums text-[#50685A]">
             Local-First IndexedDB
           </span>
         </div>
@@ -264,9 +269,9 @@ export function HeroMockup() {
         {/* Desktop Split Body */}
         <div className="grid min-h-[430px] grid-cols-1 sm:grid-cols-12">
           {/* Left Sidebar: Thread List */}
-          <div className="border-b border-[#E9F2EC]/8 bg-[#0A130F]/70 sm:col-span-4 sm:border-b-0 sm:border-r">
-            <div className="border-b border-[#E9F2EC]/6 px-3.5 py-2.5">
-              <span className="text-xs font-semibold text-[#E9F2EC]">
+          <div className="border-b border-[#0B2416]/8 bg-[#F8FAF9] sm:col-span-4 sm:border-b-0 sm:border-r">
+            <div className="border-b border-[#0B2416]/8 px-3.5 py-2.5">
+              <span className="text-xs font-semibold text-[#0B1A13]">
                 Conversations
               </span>
             </div>
@@ -287,10 +292,10 @@ export function HeroMockup() {
                       setActiveThreadId(thread.id);
                       setIsPlayingVoice(false);
                     }}
-                    className={`flex min-w-[175px] shrink-0 items-center gap-3 border-b border-[#E9F2EC]/5 px-3.5 py-3 text-left transition-colors duration-150 sm:min-w-0 ${
+                    className={`flex min-w-[175px] shrink-0 items-center gap-3 border-b border-[#0B2416]/6 px-3.5 py-3 text-left transition-colors duration-150 sm:min-w-0 ${
                       isSelected
-                        ? 'bg-[#0B2416] text-white'
-                        : 'text-[#8AA796] hover:bg-[#0D1A14] hover:text-[#E9F2EC]'
+                        ? 'bg-[#E6F6EC] text-[#0B1A13]'
+                        : 'text-[#50685A] hover:bg-[#EFF5F2] hover:text-[#0B1A13]'
                     }`}
                   >
                     <div
@@ -304,14 +309,14 @@ export function HeroMockup() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-semibold text-white">
+                        <span className="truncate text-xs font-semibold text-[#0B1A13]">
                           {thread.name}
                         </span>
-                        <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#8AA796]">
+                        <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#50685A]">
                           {thread.lastTime}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-[#8AA796]">
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-[#50685A]">
                         {thread.handle}
                       </p>
                     </div>
@@ -322,37 +327,37 @@ export function HeroMockup() {
           </div>
 
           {/* Right Pane: Active Chat + WebRTC Call Card */}
-          <div className="flex flex-col justify-between bg-[#08100C]/85 sm:col-span-8">
+          <div className="flex flex-col justify-between bg-[#FBFDFC] sm:col-span-8">
             <div>
               {/* Thread Header */}
-              <div className="flex items-center justify-between border-b border-[#E9F2EC]/8 px-4 py-3">
+              <div className="flex items-center justify-between border-b border-[#0B2416]/8 bg-white px-4 py-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-semibold text-white">
+                    <span className="truncate text-sm font-semibold text-[#0B1A13]">
                       {activeThread.name}
                     </span>
-                    <span className="font-mono text-xs text-[#25D366]">
+                    <span className="font-mono text-xs font-medium text-[#0E7A3D]">
                       {activeThread.handle}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#8AA796]">
+                  <p className="text-[11px] text-[#50685A]">
                     {activeThread.subtitle}
                   </p>
                 </div>
               </div>
 
-              {/* Active HD WebRTC Call Card (shown on primary thread) */}
+              {/* Active HD WebRTC Call Card */}
               {activeThread.hasActiveCall && (
-                <div className="mx-4 mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#25D366]/25 bg-[#0B2416] px-3.5 py-2.5">
+                <div className="mx-4 mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#17B274]/30 bg-[#E8F7EE] px-3.5 py-2.5">
                   <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#25D366]/15 text-[#25D366]">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#25D366]/25 text-[#0B5C34]">
                       <PhoneCall className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-white">
+                      <p className="text-xs font-semibold text-[#0B1A13]">
                         WebRTC {videoEnabled ? 'HD Video Call' : 'Voice Call'}
                       </p>
-                      <p className="font-mono text-[11px] tabular-nums text-[#8AA796]">
+                      <p className="font-mono text-[11px] tabular-nums text-[#364D40]">
                         {formatDuration(callElapsedSeconds)} · Direct P2P
                       </p>
                     </div>
@@ -363,10 +368,14 @@ export function HeroMockup() {
                       onClick={() => setCallMuted((prev) => !prev)}
                       className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors duration-150 ${
                         callMuted
-                          ? 'border-[#E9F2EC]/25 bg-[#08100C] text-[#E9F2EC]'
-                          : 'border-[#25D366]/25 bg-[#123826] text-[#25D366] hover:bg-[#174630]'
+                          ? 'border-[#0B2416]/20 bg-white text-[#50685A]'
+                          : 'border-[#17B274]/35 bg-white text-[#0E7A3D] hover:bg-[#F1FAF4]'
                       }`}
-                      aria-label={callMuted ? 'Unmute call preview' : 'Mute call preview'}
+                      aria-label={
+                        callMuted
+                          ? 'Unmute call preview'
+                          : 'Mute call preview'
+                      }
                       title={callMuted ? 'Muted' : 'Microphone active'}
                     >
                       {callMuted ? (
@@ -380,8 +389,8 @@ export function HeroMockup() {
                       onClick={() => setVideoEnabled((prev) => !prev)}
                       className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors duration-150 ${
                         !videoEnabled
-                          ? 'border-[#E9F2EC]/25 bg-[#08100C] text-[#E9F2EC]'
-                          : 'border-[#25D366]/25 bg-[#123826] text-[#25D366] hover:bg-[#174630]'
+                          ? 'border-[#0B2416]/20 bg-white text-[#50685A]'
+                          : 'border-[#17B274]/35 bg-white text-[#0E7A3D] hover:bg-[#F1FAF4]'
                       }`}
                       aria-label={
                         videoEnabled
@@ -414,16 +423,16 @@ export function HeroMockup() {
                       <div
                         className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
                           isMine
-                            ? 'rounded-br-sm border border-[#25D366]/25 bg-[#0B2416] text-[#E9F2EC]'
-                            : 'rounded-bl-sm border border-[#E9F2EC]/8 bg-[#0D1612] text-[#E9F2EC]'
+                            ? 'rounded-br-sm border border-[#17B274]/25 bg-[#E6F7EC] text-[#0B1A13]'
+                            : 'rounded-bl-sm border border-[#0B2416]/10 bg-white text-[#0B1A13]'
                         }`}
                       >
                         {message.replyTo && (
-                          <div className="mb-2 rounded-lg bg-[#08100C]/80 px-2.5 py-1.5 text-[11px]">
-                            <span className="font-mono font-medium text-[#25D366]">
+                          <div className="mb-2 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] border border-[#0B2416]/8">
+                            <span className="font-mono font-semibold text-[#0E7A3D]">
                               {message.replyTo.author}
                             </span>
-                            <p className="truncate text-[#8AA796]">
+                            <p className="truncate text-[#50685A]">
                               {message.replyTo.snippet}
                             </p>
                           </div>
@@ -442,9 +451,15 @@ export function HeroMockup() {
                               }
                             >
                               {isPlayingVoice ? (
-                                <Pause className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                                <Pause
+                                  className="h-3.5 w-3.5 fill-current"
+                                  aria-hidden="true"
+                                />
                               ) : (
-                                <Play className="ml-0.5 h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                                <Play
+                                  className="ml-0.5 h-3.5 w-3.5 fill-current"
+                                  aria-hidden="true"
+                                />
                               )}
                             </button>
                             <div
@@ -458,15 +473,19 @@ export function HeroMockup() {
                                 return (
                                   <span
                                     key={idx}
-                                    style={{ height: `${Math.max(22, height)}%` }}
+                                    style={{
+                                      height: `${Math.max(22, height)}%`,
+                                    }}
                                     className={`w-[3px] rounded-full transition-colors duration-150 ${
-                                      isPlayed ? 'bg-[#25D366]' : 'bg-[#8AA796]/35'
+                                      isPlayed
+                                        ? 'bg-[#0E7A3D]'
+                                        : 'bg-[#0B2416]/20'
                                     }`}
                                   />
                                 );
                               })}
                             </div>
-                            <span className="font-mono text-[11px] tabular-nums text-[#8AA796]">
+                            <span className="font-mono text-[11px] tabular-nums text-[#364D40]">
                               {message.voiceNote.duration}
                             </span>
                           </div>
@@ -475,12 +494,12 @@ export function HeroMockup() {
                         {message.text && <p>{message.text}</p>}
 
                         <div className="mt-1.5 flex items-center justify-end gap-1.5">
-                          <span className="font-mono text-[10px] tabular-nums text-[#8AA796]">
+                          <span className="font-mono text-[10px] tabular-nums text-[#50685A]">
                             {message.time}
                           </span>
                           {isMine && message.read && (
                             <CheckCheck
-                              className="h-3.5 w-3.5 text-[#25D366]"
+                              className="h-3.5 w-3.5 text-[#0E7A3D]"
                               aria-label="Read"
                             />
                           )}
@@ -495,8 +514,8 @@ export function HeroMockup() {
                           }
                           className={`mt-1 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums transition-colors duration-150 ${
                             message.reaction.reacted
-                              ? 'border-[#25D366]/40 bg-[#0B2416] text-[#25D366]'
-                              : 'border-[#E9F2EC]/10 bg-[#0D1612] text-[#8AA796] hover:border-[#E9F2EC]/25 hover:text-white'
+                              ? 'border-[#17B274]/40 bg-[#E6F7EC] text-[#0E7A3D]'
+                              : 'border-[#0B2416]/12 bg-white text-[#50685A] hover:border-[#0B2416]/25 hover:text-[#0B1A13]'
                           }`}
                           aria-label={`Toggle reaction ${message.reaction.emoji}`}
                         >
@@ -511,9 +530,9 @@ export function HeroMockup() {
             </div>
 
             {/* Interactive Message Composer */}
-            <div className="border-t border-[#E9F2EC]/8 bg-[#0A130F] px-3.5 py-2.5">
+            <div className="border-t border-[#0B2416]/8 bg-white px-3.5 py-2.5">
               {activeThread.isChannel ? (
-                <p className="py-1.5 text-center text-xs text-[#8AA796]">
+                <p className="py-1.5 text-center text-xs text-[#50685A]">
                   Broadcast channel · Only channel admins post updates
                 </p>
               ) : (
@@ -527,7 +546,7 @@ export function HeroMockup() {
                     onChange={(event) => setDraft(event.target.value)}
                     placeholder={`Message ${activeThread.handle}...`}
                     aria-label={`Send preview message to ${activeThread.name}`}
-                    className="min-w-0 flex-1 rounded-lg border border-[#E9F2EC]/10 bg-[#08100C] px-3 py-2 text-xs text-white placeholder-[#8AA796] focus:border-[#25D366]/60 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3 py-2 text-xs text-[#0B1A13] placeholder-[#50685A] focus:border-[#0E7A3D] focus:bg-white focus:outline-none"
                   />
                   <button
                     type="submit"
@@ -545,38 +564,44 @@ export function HeroMockup() {
       </div>
 
       {/* Synced UChat Android Companion Card */}
-      <div className="mt-4 rounded-2xl border border-[#25D366]/20 bg-[#0B2416] p-4 shadow-xl shadow-black/40 sm:ml-auto sm:w-[320px] lg:absolute lg:-bottom-4 lg:right-4 lg:mt-0 lg:w-[300px]">
-        <div className="flex items-center justify-between gap-2 border-b border-[#E9F2EC]/10 pb-2.5">
+      <div className="mt-4 rounded-2xl border border-[#17B274]/30 bg-white p-4 shadow-lg shadow-[#0B2416]/10 sm:ml-auto sm:w-[320px] lg:absolute lg:-bottom-4 lg:right-4 lg:mt-0 lg:w-[300px]">
+        <div className="flex items-center justify-between gap-2 border-b border-[#0B2416]/8 pb-2.5">
           <div className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 text-[#25D366]" aria-hidden="true" />
-            <span className="text-xs font-semibold text-white">
+            <Smartphone
+              className="h-4 w-4 text-[#0E7A3D]"
+              aria-hidden="true"
+            />
+            <span className="text-xs font-semibold text-[#0B1A13]">
               UChat Android
             </span>
           </div>
-          <span className="font-mono text-[10px] tabular-nums text-[#25D366]">
+          <span className="font-mono text-[10px] font-medium tabular-nums text-[#0E7A3D]">
             Linked Session
           </span>
         </div>
         <div className="mt-2.5 flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-white">
+            <p className="truncate text-xs font-semibold text-[#0B1A13]">
               {activeThread.name}{' '}
-              <span className="font-mono font-normal text-[#8AA796]">
+              <span className="font-mono font-normal text-[#50685A]">
                 {activeThread.handle}
               </span>
             </p>
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#E9F2EC]/85">
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#364D40]">
               {latestMessage?.voiceNote
                 ? `Voice note (${latestMessage.voiceNote.duration})`
                 : latestMessage?.text}
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="font-mono text-[10px] tabular-nums text-[#8AA796]">
+            <span className="font-mono text-[10px] tabular-nums text-[#50685A]">
               {latestMessage?.time}
             </span>
             {latestMessage?.sender === 'me' && (
-              <CheckCheck className="h-3.5 w-3.5 text-[#25D366]" aria-hidden="true" />
+              <CheckCheck
+                className="h-3.5 w-3.5 text-[#0E7A3D]"
+                aria-hidden="true"
+              />
             )}
           </div>
         </div>

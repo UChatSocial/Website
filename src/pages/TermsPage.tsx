@@ -71,21 +71,21 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
   return (
     <div className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16 lg:py-20">
       {/* Editorial Header */}
-      <div className="border-b border-[#E9F2EC]/8 pb-10">
+      <div className="border-b border-[#0B2416]/10 pb-10">
         <button
           type="button"
           onClick={() => onNavigate('/')}
-          className="inline-flex items-center gap-2 text-sm font-medium text-[#8AA796] transition-colors duration-150 hover:text-[#25D366]"
+          className="inline-flex items-center gap-2 text-sm font-medium text-[#50685A] transition-colors duration-150 hover:text-[#0E7A3D]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>Back to Home</span>
         </button>
 
-        <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+        <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-[#0B1A13] sm:text-5xl">
           Terms &amp; Conditions
         </h1>
 
-        <p className="mt-4 font-mono text-xs tabular-nums text-[#8AA796]">
+        <p className="mt-4 font-mono text-xs tabular-nums text-[#50685A]">
           Last Updated: November 27, 2026 <span aria-hidden="true">·</span>{' '}
           Applies to UChat Android, UChat Web, and uchat.app
         </p>
@@ -98,8 +98,10 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
             aria-label="Terms and Conditions Table of Contents"
             className="lg:sticky lg:top-24"
           >
-            <p className="font-mono text-xs text-[#25D366]">On this page</p>
-            <ul className="mt-4 space-y-1 border-l border-[#E9F2EC]/10 pl-4">
+            <p className="font-mono text-xs font-medium text-[#0E7A3D]">
+              On this page
+            </p>
+            <ul className="mt-4 space-y-1 border-l border-[#0B2416]/12 pl-4">
               {SECTIONS.map((section) => {
                 const isActive = activeId === section.id;
                 return (
@@ -109,13 +111,13 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
                       onClick={() => scrollToSection(section.id)}
                       className={`flex w-full items-baseline gap-2.5 py-1.5 text-left text-sm transition-colors duration-150 ${
                         isActive
-                          ? 'font-semibold text-white'
-                          : 'text-[#8AA796] hover:text-[#E9F2EC]'
+                          ? 'font-semibold text-[#0B1A13]'
+                          : 'text-[#50685A] hover:text-[#0B1A13]'
                       }`}
                     >
                       <span
                         className={`font-mono text-xs tabular-nums ${
-                          isActive ? 'text-[#25D366]' : 'text-[#8AA796]/70'
+                          isActive ? 'text-[#0E7A3D]' : 'text-[#50685A]/75'
                         }`}
                       >
                         {section.number}
@@ -129,15 +131,15 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
           </nav>
         </aside>
 
-        <article className="max-w-3xl space-y-12 text-[15px] leading-relaxed text-[#E9F2EC]/90 lg:col-span-8">
+        <article className="max-w-3xl space-y-12 text-[15px] leading-relaxed text-[#364D40] lg:col-span-8">
           <section id="acceptance" className="scroll-mt-24">
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               1. Acceptance of Terms
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               These Terms &amp; Conditions (&quot;Terms&quot;) govern your
               access to and use of the UChat Android application, UChat Web (
-              <span className="font-mono text-xs text-[#E9F2EC]">
+              <span className="font-mono text-xs font-medium text-[#0B1A13]">
                 web-uchat.pages.dev
               </span>
               ), and this website (collectively, the &quot;Services&quot;). By
@@ -149,7 +151,7 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
                   event.preventDefault();
                   onNavigate('/privacy');
                 }}
-                className="text-[#25D366] hover:underline"
+                className="font-medium text-[#0E7A3D] hover:underline"
               >
                 Privacy Policy
               </a>
@@ -160,22 +162,22 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="eligibility-accounts"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               2. Eligibility &amp; Account Registration
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               You must be at least 13 years old (or the minimum legal age of
               digital consent in your jurisdiction) to register and use UChat.
             </p>
-            <ul className="mt-4 space-y-2.5 text-[#8AA796]">
+            <ul className="mt-4 space-y-2.5">
               <li>
-                <strong className="font-semibold text-white">
+                <strong className="font-semibold text-[#0B1A13]">
                   @username Ownership:
                 </strong>{' '}
                 Your{' '}
-                <span className="font-mono text-xs text-[#E9F2EC]">
+                <span className="font-mono text-xs font-medium text-[#0B1A13]">
                   @username
                 </span>{' '}
                 is assigned on a first-come basis for active personal or
@@ -183,7 +185,7 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
                 handles solely to impersonate another person, brand, or entity.
               </li>
               <li>
-                <strong className="font-semibold text-white">
+                <strong className="font-semibold text-[#0B1A13]">
                   Account &amp; Device Security:
                 </strong>{' '}
                 You are responsible for safeguarding your account credentials,
@@ -195,16 +197,16 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="acceptable-use"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               3. Acceptable Use Policy
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               You agree to use UChat lawfully and respectfully. You must not use
               the Services to:
             </p>
-            <ul className="mt-4 space-y-2.5 text-[#8AA796]">
+            <ul className="mt-4 space-y-2.5">
               <li>
                 Send unsolicited bulk messages, spam, phishing links, or
                 deceptive commercial solicitations.
@@ -233,17 +235,17 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="user-content"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               4. User Content &amp; Channels
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               You retain full ownership of the messages, voice notes, photos,
               videos, documents, and broadcast channel posts (&quot;User
               Content&quot;) you create or share through UChat.
             </p>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               To operate the Services, you grant UChat a limited, non-exclusive,
               royalty-free, worldwide license solely to process, transmit,
               format, and display your User Content to the recipients, groups,
@@ -255,12 +257,12 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="linked-devices"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               5. Linked Devices &amp; UChat Web Usage
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               UChat Web is designed for modern desktop browsers and pairs with
               your primary UChat Android installation via QR code or an
               8-character pairing code. Because UChat Web caches synced
@@ -268,10 +270,10 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
               speed, you should avoid leaving persistent linked sessions active
               on shared or public computers.
             </p>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               You are responsible for reviewing your active sessions and
               promptly revoking unrecognized or unused browsers via{' '}
-              <span className="text-[#E9F2EC]">
+              <span className="font-medium text-[#0B1A13]">
                 Android Settings → Linked Devices
               </span>
               .
@@ -280,12 +282,12 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="availability"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               6. Service Availability &amp; Updates
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               UChat is provided on an &quot;as is&quot; and &quot;as
               available&quot; basis. While we strive for fast, reliable message
               delivery and HD WebRTC call connectivity, uninterrupted
@@ -297,12 +299,12 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="intellectual-property"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               7. Intellectual Property
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               The UChat name, official UChat logo, visual design, interface
               elements, and underlying software code are owned by UChat and
               protected by applicable copyright, trademark, and intellectual
@@ -314,12 +316,12 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="termination"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               8. Termination &amp; Suspension
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               You may stop using UChat, unlink your devices, or delete your
               account at any time. We reserve the right to suspend or terminate
               accounts, restrict broadcast channels, or revoke access without
@@ -331,19 +333,19 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="liability"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               9. Disclaimers &amp; Limitation of Liability
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               To the fullest extent permitted by applicable law, UChat disclaims
               all warranties, express or implied, including implied warranties
               of merchantability, fitness for a particular purpose, and
               non-infringement. UChat is not intended for emergency calling or
               life-safety communications.
             </p>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               To the maximum extent permitted by law, UChat and its contributors
               shall not be liable for any indirect, incidental, special,
               consequential, or punitive damages, or any loss of data, profits,
@@ -354,24 +356,24 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
 
           <section
             id="governing-law-contact"
-            className="scroll-mt-24 border-t border-[#E9F2EC]/8 pt-10"
+            className="scroll-mt-24 border-t border-[#0B2416]/10 pt-10"
           >
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-[#0B1A13]">
               10. Governing Law, Changes to Terms &amp; Contact Information
             </h2>
-            <p className="mt-3 text-[#8AA796]">
+            <p className="mt-3">
               These Terms are governed by applicable laws without regard to
               conflict-of-law principles, subject to mandatory consumer
               protections in your jurisdiction. We may revise these Terms from
               time to time; continued use of UChat after revised Terms take
               effect constitutes acceptance of the updated Terms.
             </p>
-            <p className="mt-4 text-[#8AA796]">
+            <p className="mt-4">
               If you have questions about these Terms or wish to report abuse,
               contact us at{' '}
               <a
                 href="mailto:support@uchat.app"
-                className="font-mono text-xs text-[#25D366] hover:underline"
+                className="font-mono text-xs font-medium text-[#0E7A3D] hover:underline"
               >
                 support@uchat.app
               </a>
@@ -380,11 +382,11 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
           </section>
 
           {/* Bottom Navigation Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#E9F2EC]/8 pt-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#0B2416]/10 pt-8">
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="inline-flex items-center gap-2 text-sm font-medium text-[#8AA796] transition-colors duration-150 hover:text-white"
+              className="inline-flex items-center gap-2 text-sm font-medium text-[#50685A] transition-colors duration-150 hover:text-[#0B1A13]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Return to UChat Home</span>
@@ -392,7 +394,7 @@ export function TermsPage({ onNavigate }: TermsPageProps) {
             <button
               type="button"
               onClick={() => onNavigate('/privacy')}
-              className="inline-flex items-center gap-2 text-sm font-semibold text-[#25D366] transition-colors duration-150 hover:text-[#20BD5A]"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-[#0E7A3D] transition-colors duration-150 hover:text-[#0B5C34]"
             >
               <span>Read Privacy Policy</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />

@@ -84,7 +84,7 @@ export default function App() {
   }, [currentPath]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#08100C] text-[#E9F2EC]">
+    <div className="flex min-h-screen flex-col bg-[#F8FAF9] text-[#0B1A13]">
       <Navbar currentPath={currentPath} onNavigate={navigate} />
 
       <main className="flex-1">

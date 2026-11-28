@@ -16,7 +16,7 @@ export function Footer({ onNavigate }: FooterProps) {
   };
 
   return (
-    <footer className="border-t border-[#E9F2EC]/8 bg-[#08100C]">
+    <footer className="border-t border-[#0B2416]/10 bg-white">
       <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8">
         <div className="flex flex-col justify-between gap-10 md:flex-row md:items-start">
           {/* Brand + Short Tagline */}
@@ -24,12 +24,12 @@ export function Footer({ onNavigate }: FooterProps) {
             <a
               href="/"
               onClick={(event) => handleLink(event, '/')}
-              className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-white transition-opacity duration-150 hover:opacity-90"
+              className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#0B1A13] transition-opacity duration-150 hover:opacity-85"
             >
               <UChatLogo size={30} />
               <span>UChat</span>
             </a>
-            <p className="mt-3 text-sm leading-relaxed text-[#8AA796]">
+            <p className="mt-3 text-sm leading-relaxed text-[#50685A]">
               Fast, private real-time messaging and HD calls across Android and
               Desktop Web. Built around local-first speed and @username control.
             </p>
@@ -38,13 +38,13 @@ export function Footer({ onNavigate }: FooterProps) {
           {/* Structured Footer Links */}
           <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 sm:gap-12">
             <div>
-              <h2 className="text-sm font-semibold text-white">Product</h2>
-              <ul className="mt-3.5 space-y-2.5 text-sm text-[#8AA796]">
+              <h2 className="text-sm font-semibold text-[#0B1A13]">Product</h2>
+              <ul className="mt-3.5 space-y-2.5 text-sm text-[#50685A]">
                 <li>
                   <a
                     href="/#features"
                     onClick={(event) => handleLink(event, '/', 'features')}
-                    className="transition-colors duration-150 hover:text-white"
+                    className="transition-colors duration-150 hover:text-[#0B1A13]"
                   >
                     Features
                   </a>
@@ -54,31 +54,31 @@ export function Footer({ onNavigate }: FooterProps) {
                     href={UCHAT_WEB_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="transition-colors duration-150 hover:text-white"
+                    className="transition-colors duration-150 hover:text-[#0B1A13]"
                   >
                     UChat Web
                   </a>
                 </li>
                 <li>
                   <a
-                    href="/#download"
-                    onClick={(event) => handleLink(event, '/', 'download')}
-                    className="transition-colors duration-150 hover:text-white"
+                    href="/#uchat-web"
+                    onClick={(event) => handleLink(event, '/', 'uchat-web')}
+                    className="transition-colors duration-150 hover:text-[#0B1A13]"
                   >
-                    Download Android
+                    How Pairing Works
                   </a>
                 </li>
               </ul>
             </div>
 
             <div>
-              <h2 className="text-sm font-semibold text-white">Legal</h2>
-              <ul className="mt-3.5 space-y-2.5 text-sm text-[#8AA796]">
+              <h2 className="text-sm font-semibold text-[#0B1A13]">Legal</h2>
+              <ul className="mt-3.5 space-y-2.5 text-sm text-[#50685A]">
                 <li>
                   <a
                     href="/privacy"
                     onClick={(event) => handleLink(event, '/privacy')}
-                    className="transition-colors duration-150 hover:text-white"
+                    className="transition-colors duration-150 hover:text-[#0B1A13]"
                   >
                     Privacy Policy
                   </a>
@@ -87,7 +87,7 @@ export function Footer({ onNavigate }: FooterProps) {
                   <a
                     href="/terms"
                     onClick={(event) => handleLink(event, '/terms')}
-                    className="transition-colors duration-150 hover:text-white"
+                    className="transition-colors duration-150 hover:text-[#0B1A13]"
                   >
                     Terms &amp; Conditions
                   </a>
@@ -96,17 +96,17 @@ export function Footer({ onNavigate }: FooterProps) {
             </div>
 
             <div className="col-span-2 sm:col-span-1">
-              <h2 className="text-sm font-semibold text-white">Support</h2>
-              <ul className="mt-3.5 space-y-2.5 text-sm text-[#8AA796]">
+              <h2 className="text-sm font-semibold text-[#0B1A13]">Support</h2>
+              <ul className="mt-3.5 space-y-2.5 text-sm text-[#50685A]">
                 <li>
                   <a
                     href="mailto:support@uchat.app"
-                    className="font-mono text-xs text-[#E9F2EC] transition-colors duration-150 hover:text-[#25D366]"
+                    className="font-mono text-xs text-[#0B1A13] transition-colors duration-150 hover:text-[#0E7A3D]"
                   >
                     support@uchat.app
                   </a>
                 </li>
-                <li className="text-xs leading-relaxed text-[#8AA796]">
+                <li className="text-xs leading-relaxed text-[#50685A]">
                   Account, security, and privacy inquiries.
                 </li>
               </ul>
@@ -114,9 +114,9 @@ export function Footer({ onNavigate }: FooterProps) {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-[#E9F2EC]/8 pt-6 text-xs text-[#8AA796] sm:flex-row sm:items-center">
+        <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-[#0B2416]/8 pt-6 text-xs text-[#50685A] sm:flex-row sm:items-center">
           <p>© 2026 UChat. All rights reserved.</p>
-          <p className="font-mono tabular-nums text-[#8AA796]/85">
+          <p className="font-mono tabular-nums text-[#50685A]">
             Android · Desktop Web (web-uchat.pages.dev)
           </p>
         </div>

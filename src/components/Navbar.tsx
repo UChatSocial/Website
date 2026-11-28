@@ -13,7 +13,7 @@ const NAV_ITEMS = [
   { label: 'Features', hash: 'features' },
   { label: 'UChat Web', hash: 'uchat-web' },
   { label: 'Privacy', hash: 'privacy-architecture' },
-  { label: 'Download', hash: 'download' },
+  { label: 'Platforms', hash: 'platforms' },
 ] as const;
 
 export function Navbar({ currentPath, onNavigate }: NavbarProps) {
@@ -59,13 +59,13 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-50 border-b border-[#E9F2EC]/8 bg-[#08100C]/90 backdrop-blur-md">
+    <header className="sticky top-0 z-50 border-b border-[#0B2416]/10 bg-[#F8FAF9]/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-5 sm:px-8">
         {/* Zone 1: Brand Wordmark */}
         <a
           href="/"
           onClick={handleBrandClick}
-          className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap text-lg font-bold tracking-tight text-white transition-opacity duration-150 hover:opacity-90"
+          className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap text-lg font-bold tracking-tight text-[#0B1A13] transition-opacity duration-150 hover:opacity-85"
           aria-label="UChat Home"
         >
           <UChatLogo size={32} className="shrink-0" />
@@ -82,7 +82,7 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
               key={item.hash}
               href={`/#${item.hash}`}
               onClick={(event) => handleSectionClick(event, item.hash)}
-              className="relative shrink-0 whitespace-nowrap py-1 text-sm font-medium text-[#8AA796] transition-colors duration-150 hover:text-white after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-[#25D366] after:transition-transform after:duration-150 hover:after:scale-x-100"
+              className="relative shrink-0 whitespace-nowrap py-1 text-sm font-medium text-[#50685A] transition-colors duration-150 hover:text-[#0B1A13] after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-[#0E7A3D] after:transition-transform after:duration-150 hover:after:scale-x-100"
             >
               {item.label}
             </a>
@@ -104,8 +104,12 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#E9F2EC]/10 bg-[#0D1612] text-[#E9F2EC] transition-colors duration-150 hover:border-[#E9F2EC]/20 hover:text-white md:hidden"
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#0B2416]/12 bg-white text-[#0B1A13] transition-colors duration-150 hover:border-[#0B2416]/25 md:hidden"
+            aria-label={
+              mobileMenuOpen
+                ? 'Close navigation menu'
+                : 'Open navigation menu'
+            }
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-nav-drawer"
           >
@@ -122,7 +126,7 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
       {mobileMenuOpen && (
         <div
           id="mobile-nav-drawer"
-          className="border-t border-[#E9F2EC]/8 bg-[#08100C] px-5 pb-6 pt-4 md:hidden"
+          className="border-t border-[#0B2416]/10 bg-[#F8FAF9] px-5 pb-6 pt-4 md:hidden"
         >
           <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => (
@@ -130,17 +134,19 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
                 key={item.hash}
                 href={`/#${item.hash}`}
                 onClick={(event) => handleSectionClick(event, item.hash)}
-                className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#E9F2EC] transition-colors duration-150 hover:bg-[#0D1612] hover:text-white"
+                className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#0B1A13] transition-colors duration-150 hover:bg-[#EBF2EE]"
               >
                 {item.label}
               </a>
             ))}
-            <div className="my-2 h-px bg-[#E9F2EC]/8" />
+            <div className="my-2 h-px bg-[#0B2416]/10" />
             <a
               href="/privacy"
               onClick={(event) => handleLegalClick(event, '/privacy')}
-              className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#0D1612] ${
-                currentPath === '/privacy' ? 'text-[#25D366]' : 'text-[#8AA796] hover:text-white'
+              className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#EBF2EE] ${
+                currentPath === '/privacy'
+                  ? 'text-[#0E7A3D]'
+                  : 'text-[#50685A] hover:text-[#0B1A13]'
               }`}
             >
               Privacy Policy
@@ -148,8 +154,10 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
             <a
               href="/terms"
               onClick={(event) => handleLegalClick(event, '/terms')}
-              className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#0D1612] ${
-                currentPath === '/terms' ? 'text-[#25D366]' : 'text-[#8AA796] hover:text-white'
+              className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#EBF2EE] ${
+                currentPath === '/terms'
+                  ? 'text-[#0E7A3D]'
+                  : 'text-[#50685A] hover:text-[#0B1A13]'
               }`}
             >
               Terms &amp; Conditions
