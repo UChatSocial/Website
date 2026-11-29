@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUpRight, Globe, Smartphone } from 'lucide-react';
+import { TopPosterBanner } from '../components/TopPosterBanner';
 import { HeroMockup } from '../components/HeroMockup';
 import { PairingPreview } from '../components/PairingPreview';
 import { UCHAT_WEB_URL } from '../components/Navbar';
@@ -13,10 +14,13 @@ export function HomePage() {
 
   return (
     <>
-      {/* Hero Section */}
+      {/* Edge-to-Edge Top Poster Banner */}
+      <TopPosterBanner />
+
+      {/* Private Messaging Section (Directly Below Top Poster) */}
       <section className="relative overflow-hidden border-b border-[#0B2416]/10 bg-[radial-gradient(ellipse_at_top_right,rgba(37,211,102,0.12),transparent_55%)]">
-        <div className="mx-auto max-w-6xl px-5 pb-20 pt-14 sm:px-8 sm:pb-24 sm:pt-20 lg:pb-28 lg:pt-24">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10">
+        <div className="mx-auto max-w-6xl px-5 pb-16 pt-12 sm:px-8 sm:pb-22 sm:pt-16 lg:pb-24 lg:pt-20">
+          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-10">
             {/* Left Copy Column */}
             <div className="lg:col-span-5">
               <p className="font-mono text-xs tabular-nums text-[#0E7A3D]">
@@ -24,15 +28,15 @@ export function HomePage() {
                 Local-First Messaging
               </p>
 
-              <h1
-                className="mt-5 font-extrabold tracking-tight text-[#0B1A13]"
+              <h2
+                className="mt-4 font-extrabold tracking-tight text-[#0B1A13]"
                 style={{
-                  fontSize: 'clamp(2.25rem, 4vw, 3.5rem)',
+                  fontSize: 'clamp(2.2rem, 3.8vw, 3.35rem)',
                   lineHeight: 1.08,
                 }}
               >
                 Private messaging. Instant across Android and Desktop.
-              </h1>
+              </h2>
 
               <p className="mt-6 max-w-xl text-base leading-relaxed text-[#364D40] sm:text-[17px]">
                 Connect by{' '}
