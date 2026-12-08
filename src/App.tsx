@@ -6,7 +6,6 @@ import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { TermsPage } from './pages/TermsPage';
 import { AdminReleaseManagerPage } from './pages/AdminReleaseManagerPage';
 import { DownloadApkRedirectPage } from './pages/DownloadApkRedirectPage';
-import { getPermanentLatestApkUrl, isSupabaseConfigured } from './lib/supabase';
 
 type RoutePath = '/' | '/privacy' | '/terms' | '/admin' | '/download-apk';
 
@@ -39,18 +38,6 @@ export default function App() {
   const [currentPath, setCurrentPath] = useState<RoutePath>(() =>
     resolveInitialRoute()
   );
-
-  // Immediately redirect (`window.location.replace(...)`) when visiting `/?download=apk` or `/download-apk`
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const isQueryDownload = params.get('download')?.toLowerCase() === 'apk';
-    if (isQueryDownload || currentPath === '/download-apk') {
-      const permanentApkUrl = getPermanentLatestApkUrl();
-      if (isSupabaseConfigured() && permanentApkUrl.startsWith('http')) {
-        window.location.replace(permanentApkUrl);
-      }
-    }
-  }, [currentPath]);
 
   // Sync browser back/forward navigation
   useEffect(() => {

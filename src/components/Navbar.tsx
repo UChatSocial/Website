@@ -24,11 +24,11 @@ const NAV_ITEMS: ReadonlyArray<{
 
 export function Navbar({ currentPath, onNavigate }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { release, directApkUrl } = useLatestApkRelease();
+  const { release, hasActiveApk, directApkUrl } = useLatestApkRelease();
 
   const versionBadge = release?.version_name
     ? `v${release.version_name.replace(/^v/i, '')}`
-    : 'Latest';
+    : '';
   const sizeBadge = release?.file_size_bytes
     ? ` · ${formatFileSize(release.file_size_bytes)}`
     : '';
@@ -116,25 +116,29 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
 
         {/* Zone 3: Primary Action + Mobile Drawer Trigger */}
         <div className="flex shrink-0 items-center gap-3">
-          <a
-            href={directApkUrl}
-            {...(directApkUrl.startsWith('http')
-              ? { download: 'uchat-latest.apk', rel: 'noopener noreferrer' }
-              : {
-                  onClick: (event: React.MouseEvent<HTMLAnchorElement>) => {
-                    event.preventDefault();
-                    onNavigate('/download-apk');
-                  },
-                })}
-            className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] md:inline-flex"
-            title={`Download Latest Android APK (${versionBadge}${sizeBadge})`}
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            <span>Download UChat APK</span>
-            <span className="font-mono text-xs font-bold tabular-nums text-[#06140C]/80">
-              {versionBadge}
+          {hasActiveApk ? (
+            <a
+              href={directApkUrl}
+              download="uchat-latest.apk"
+              rel="noopener noreferrer"
+              className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] md:inline-flex"
+              title={`Download Latest Android APK (${versionBadge}${sizeBadge})`}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Download UChat APK</span>
+              <span className="font-mono text-xs font-bold tabular-nums text-[#06140C]/80">
+                {versionBadge}
+              </span>
+            </a>
+          ) : (
+            <span
+              aria-disabled="true"
+              className="hidden shrink-0 cursor-not-allowed select-none items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#DDE7E1] px-4 py-2 text-sm font-semibold text-[#50685A] md:inline-flex"
+            >
+              <Download className="h-4 w-4 opacity-60" aria-hidden="true" />
+              <span>Download UChat APK</span>
             </span>
-          </a>
+          )}
 
           <button
             type="button"
@@ -200,25 +204,28 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
               Terms &amp; Conditions
             </a>
             <div className="mt-3 flex flex-col gap-2">
-              <a
-                href={directApkUrl}
-                {...(directApkUrl.startsWith('http')
-                  ? { download: 'uchat-latest.apk', rel: 'noopener noreferrer' }
-                  : {
-                      onClick: (event: React.MouseEvent<HTMLAnchorElement>) => {
-                        event.preventDefault();
-                        setMobileMenuOpen(false);
-                        onNavigate('/download-apk');
-                      },
-                    })}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                <span>
-                  Download Latest Android APK ({versionBadge}
-                  {sizeBadge})
+              {hasActiveApk ? (
+                <a
+                  href={directApkUrl}
+                  download="uchat-latest.apk"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    Download Latest Android APK ({versionBadge}
+                    {sizeBadge})
+                  </span>
+                </a>
+              ) : (
+                <span
+                  aria-disabled="true"
+                  className="flex min-h-[44px] w-full cursor-not-allowed select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#DDE7E1] px-4 py-2.5 text-sm font-semibold text-[#50685A]"
+                >
+                  <Download className="h-4 w-4 opacity-60" aria-hidden="true" />
+                  <span>Download Latest Android APK</span>
                 </span>
-              </a>
+              )}
               <a
                 href={UCHAT_WEB_URL}
                 target="_blank"

@@ -5,7 +5,7 @@
 -- =============================================================================
 
 -- 1. Schema-safe Admin check helper
--- Matches profile.is_admin === true OR lower(username_lower / username) === 'uchat'
+-- Matches profile.is_admin === true OR profile.role === 'admin' OR lower(username_lower / username) === 'uchat'
 create or replace function public.is_uchat_admin()
 returns boolean
 language plpgsql
@@ -31,6 +31,7 @@ begin
       )
       and (
         coalesce((to_jsonb(p)->>'is_admin')::boolean, false) = true
+        or lower(coalesce(to_jsonb(p)->>'role', '')) = 'admin'
         or lower(coalesce(to_jsonb(p)->>'username_lower', to_jsonb(p)->>'username', '')) = 'uchat'
       )
     ) into v_is_admin;
@@ -45,6 +46,7 @@ begin
 
   v_jwt_meta := coalesce(auth.jwt()->'user_metadata', '{}'::jsonb);
   if coalesce((v_jwt_meta->>'is_admin')::boolean, false) = true
+     or lower(coalesce(v_jwt_meta->>'role', '')) = 'admin'
      or lower(coalesce(v_jwt_meta->>'username_lower', v_jwt_meta->>'username', '')) = 'uchat'
   then
     return true;
@@ -54,10 +56,12 @@ begin
 end;
 $$;
 
--- 2. Resolve Admin Username -> Supabase Auth Email (fixes "Invalid login credentials" for @username login)
--- Only resolves emails belonging to admin accounts (is_admin = true or username = 'uchat').
-create or replace function public.resolve_uchat_admin_email(p_identifier text)
-returns text
+grant execute on function public.is_uchat_admin() to authenticated;
+
+-- 2. Resolve Admin Username -> Supabase Auth Email(s)
+-- Returns all matching auth.users emails belonging to admin accounts (is_admin = true, role = 'admin', or username = 'uchat').
+create or replace function public.resolve_uchat_admin_emails(p_identifier text)
+returns text[]
 language plpgsql
 security definer
 set search_path = public, auth
@@ -65,63 +69,85 @@ as $$
 declare
   v_clean text := lower(trim(coalesce(p_identifier, '')));
   v_handle text;
-  v_email text;
+  v_emails text[] := '{}';
+  v_profile_emails text[] := '{}';
+  v_auth_emails text[] := '{}';
 begin
   if v_clean = '' then
-    return null;
+    return v_emails;
   end if;
 
-  -- If user already typed an email address (e.g., admin@gmail.com), return it directly
   if position('@' in v_clean) > 1 then
-    return v_clean;
+    return array[v_clean];
   end if;
 
   v_handle := ltrim(v_clean, '@');
 
-  -- 1) Look up matching admin profile joined with auth.users
+  -- 1) Matching admin profiles joined with auth.users
   begin
-    select u.email
-    into v_email
+    select coalesce(array_agg(distinct lower(u.email)), '{}')
+    into v_profile_emails
     from public.profiles p
     join auth.users u
       on u.id::text = (to_jsonb(p)->>'id')
       or u.id::text = (to_jsonb(p)->>'user_id')
-    where (
-      lower(coalesce(to_jsonb(p)->>'username_lower', '')) = v_handle
-      or lower(coalesce(to_jsonb(p)->>'username', '')) = v_handle
-    )
-    and (
-      coalesce((to_jsonb(p)->>'is_admin')::boolean, false) = true
-      or lower(coalesce(to_jsonb(p)->>'username_lower', to_jsonb(p)->>'username', '')) = 'uchat'
-    )
-    limit 1;
+    where u.email is not null
+      and (
+        lower(coalesce(to_jsonb(p)->>'username_lower', '')) = v_handle
+        or lower(coalesce(to_jsonb(p)->>'username', '')) = v_handle
+      )
+      and (
+        coalesce((to_jsonb(p)->>'is_admin')::boolean, false) = true
+        or lower(coalesce(to_jsonb(p)->>'role', '')) = 'admin'
+        or lower(coalesce(to_jsonb(p)->>'username_lower', to_jsonb(p)->>'username', '')) = 'uchat'
+      );
   exception
     when undefined_table then
-      v_email := null;
+      v_profile_emails := '{}';
   end;
 
-  if v_email is not null then
-    return v_email;
-  end if;
-
-  -- 2) Fallback: check auth.users metadata or email prefix for admin account
-  select u.email
-  into v_email
+  -- 2) Matching auth.users rows by metadata or email prefix
+  select coalesce(array_agg(distinct lower(u.email)), '{}')
+  into v_auth_emails
   from auth.users u
-  where (
-    lower(coalesce(u.raw_user_meta_data->>'username_lower', u.raw_user_meta_data->>'username', '')) = v_handle
-    or split_part(lower(coalesce(u.email, '')), '@', 1) = v_handle
-  )
-  and (
-    coalesce((u.raw_user_meta_data->>'is_admin')::boolean, false) = true
-    or v_handle = 'uchat'
-  )
-  limit 1;
+  where u.email is not null
+    and (
+      lower(coalesce(u.raw_user_meta_data->>'username_lower', u.raw_user_meta_data->>'username', '')) = v_handle
+      or split_part(lower(u.email), '@', 1) = v_handle
+    )
+    and (
+      coalesce((u.raw_user_meta_data->>'is_admin')::boolean, false) = true
+      or lower(coalesce(u.raw_user_meta_data->>'role', '')) = 'admin'
+      or v_handle = 'uchat'
+    );
 
-  return v_email;
+  select coalesce(array_agg(distinct e), '{}')
+  into v_emails
+  from unnest(v_profile_emails || v_auth_emails) as e
+  where coalesce(e, '') <> '';
+
+  return v_emails;
 end;
 $$;
 
+create or replace function public.resolve_uchat_admin_email(p_identifier text)
+returns text
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_emails text[];
+begin
+  v_emails := public.resolve_uchat_admin_emails(p_identifier);
+  if array_length(v_emails, 1) >= 1 then
+    return v_emails[1];
+  end if;
+  return null;
+end;
+$$;
+
+grant execute on function public.resolve_uchat_admin_emails(text) to anon, authenticated;
 grant execute on function public.resolve_uchat_admin_email(text) to anon, authenticated;
 
 -- 3. First-Device Admin Lock Table & RPCs
@@ -291,12 +317,12 @@ create policy "Admins can delete app_releases"
 grant select on public.app_releases to anon, authenticated;
 grant insert, update, delete on public.app_releases to authenticated;
 
--- 6. Supabase Storage Bucket & Policies for uchat-media under 'releases/%'
+-- 6. Supabase Storage Bucket & Policies for uchat-media under 'releases/%' (100 MB max upload limit)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('uchat-media', 'uchat-media', true, 262144000, null)
+values ('uchat-media', 'uchat-media', true, 104857600, null)
 on conflict (id) do update
   set public = true,
-      file_size_limit = greatest(coalesce(storage.buckets.file_size_limit, 0), 262144000),
+      file_size_limit = 104857600,
       allowed_mime_types = null;
 
 drop policy if exists "Public can download APK releases" on storage.objects;

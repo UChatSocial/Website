@@ -5,6 +5,8 @@ declare const __UCHAT_SUPABASE_ANON_KEY__: string | undefined;
 
 export const UCHAT_MEDIA_BUCKET = 'uchat-media';
 export const LATEST_APK_STORAGE_PATH = 'releases/uchat-latest.apk';
+export const MAX_APK_FILE_SIZE_MB = 100;
+export const MAX_APK_FILE_SIZE_BYTES = MAX_APK_FILE_SIZE_MB * 1024 * 1024;
 const ADMIN_DEVICE_TOKEN_KEY = 'uchat_admin_device_token_v1';
 
 export interface AppReleaseRecord {
@@ -287,15 +289,29 @@ export async function resolveAdminLoginEmails(
   const candidates: string[] = [];
 
   if (supabase) {
-    // 1. Authoritative SECURITY DEFINER RPC joining profiles + auth.users
-    const rpcRes = await supabase.rpc('resolve_uchat_admin_email', {
+    // 1. Authoritative multi-match SECURITY DEFINER RPC joining profiles + auth.users
+    const multiRpc = await supabase.rpc('resolve_uchat_admin_emails', {
       p_identifier: handleClean,
     });
-    if (!rpcRes.error && typeof rpcRes.data === 'string' && rpcRes.data) {
-      candidates.push(rpcRes.data.trim().toLowerCase());
+    if (!multiRpc.error && Array.isArray(multiRpc.data)) {
+      for (const item of multiRpc.data) {
+        if (typeof item === 'string' && item.trim()) {
+          candidates.push(item.trim().toLowerCase());
+        }
+      }
     }
 
-    // 2. Fallback: check public.profiles directly if readable
+    // 2. Single-match RPC fallback (if user ran earlier migration)
+    if (candidates.length === 0) {
+      const rpcRes = await supabase.rpc('resolve_uchat_admin_email', {
+        p_identifier: handleClean,
+      });
+      if (!rpcRes.error && typeof rpcRes.data === 'string' && rpcRes.data) {
+        candidates.push(rpcRes.data.trim().toLowerCase());
+      }
+    }
+
+    // 3. Fallback: check public.profiles directly if readable
     const byLower = await supabase
       .from('profiles')
       .select('*')
@@ -319,7 +335,7 @@ export async function resolveAdminLoginEmails(
     }
   }
 
-  // 3. Common UChat synthetic email patterns
+  // 4. Common UChat synthetic email patterns
   candidates.push(
     `${handleClean}@uchat.app`,
     `${handleClean}@uchat.local`,
@@ -328,6 +344,19 @@ export async function resolveAdminLoginEmails(
   );
 
   return Array.from(new Set(candidates.filter(Boolean)));
+}
+
+export async function verifyIsUChatAdmin(
+  profile: UserProfileRecord | null | undefined
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { data, error } = await supabase.rpc('is_uchat_admin');
+    if (!error && typeof data === 'boolean') {
+      return data;
+    }
+  }
+  return isUChatAdminProfile(profile);
 }
 
 // =============================================================================
@@ -347,7 +376,7 @@ export async function fetchLatestApkRelease(): Promise<{
     .from('app_releases')
     .select('*')
     .eq('platform', 'android')
-    .order('is_latest', { ascending: false })
+    .eq('is_latest', true)
     .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -370,8 +399,9 @@ export async function fetchAllApkReleases(): Promise<{
     .from('app_releases')
     .select('*')
     .eq('platform', 'android')
+    .order('is_latest', { ascending: false })
     .order('updated_at', { ascending: false })
-    .limit(20);
+    .limit(50);
 
   if (error) {
     return { releases: [], error: error.message };
@@ -380,11 +410,223 @@ export async function fetchAllApkReleases(): Promise<{
   return { releases: (data as AppReleaseRecord[]) ?? [], error: null };
 }
 
+export interface AdminApkFileItem {
+  key: string;
+  releaseId: string | null;
+  storagePath: string;
+  fileName: string;
+  versionLabel: string;
+  fileSizeBytes: number;
+  updatedAt: string | null;
+  isLive: boolean;
+}
+
+export async function fetchAdminApkFiles(): Promise<{
+  items: AdminApkFileItem[];
+  latestRelease: AppReleaseRecord | null;
+  error: string | null;
+}> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return { items: [], latestRelease: null, error: null };
+  }
+
+  const [{ releases, error: relErr }, storageListRes] = await Promise.all([
+    fetchAllApkReleases(),
+    supabase.storage.from(UCHAT_MEDIA_BUCKET).list('releases', {
+      limit: 100,
+      sortBy: { column: 'updated_at', order: 'desc' },
+    }),
+  ]);
+
+  if (relErr) {
+    return { items: [], latestRelease: null, error: relErr };
+  }
+
+  const latestRelease = releases.find((r) => r.is_latest) ?? null;
+
+  const storageSizeMap = new Map<
+    string,
+    { size: number; updatedAt: string | null; name: string }
+  >();
+
+  if (!storageListRes.error && Array.isArray(storageListRes.data)) {
+    for (const obj of storageListRes.data) {
+      if (!obj?.name || !obj.name.toLowerCase().endsWith('.apk')) continue;
+      const fullPath = `releases/${obj.name}`;
+      const meta = (obj.metadata ?? {}) as Record<string, unknown>;
+      const rawSize =
+        typeof meta.size === 'number'
+          ? meta.size
+          : typeof meta.contentLength === 'number'
+            ? meta.contentLength
+            : 0;
+      storageSizeMap.set(fullPath, {
+        size: rawSize,
+        updatedAt: obj.updated_at || obj.created_at || null,
+        name: obj.name,
+      });
+    }
+  }
+
+  const items: AdminApkFileItem[] = [];
+  const seenPaths = new Set<string>();
+
+  // 1. All release rows in public.app_releases (both live and old)
+  for (const rel of releases) {
+    const isLive = Boolean(latestRelease && rel.id === latestRelease.id);
+    const primaryPath = isLive
+      ? (rel.storage_path_latest || LATEST_APK_STORAGE_PATH).trim()
+      : (rel.storage_path_archive || '').trim();
+    const archivePath = (rel.storage_path_archive || '').trim();
+
+    const storageInfo =
+      (primaryPath ? storageSizeMap.get(primaryPath) : undefined) ||
+      (archivePath ? storageSizeMap.get(archivePath) : undefined);
+
+    if (primaryPath) seenPaths.add(primaryPath);
+    if (isLive && archivePath && archivePath === primaryPath) {
+      seenPaths.add(archivePath);
+    }
+
+    const fileName = primaryPath
+      ? primaryPath.replace(/^releases\//, '')
+      : `uchat-v${rel.version_name}-b${rel.build_number}.apk`;
+
+    items.push({
+      key: `rel:${rel.id}`,
+      releaseId: rel.id,
+      storagePath: primaryPath || archivePath,
+      fileName,
+      versionLabel: `v${rel.version_name} · Build ${rel.build_number}`,
+      fileSizeBytes: storageInfo?.size || rel.file_size_bytes || 0,
+      updatedAt:
+        rel.updated_at || rel.created_at || storageInfo?.updatedAt || null,
+      isLive,
+    });
+  }
+
+  // 2. Any extra/old .apk files inside uchat-media/releases/ (including old versioned archives or orphaned uchat-latest.apk)
+  for (const [fullPath, info] of storageSizeMap.entries()) {
+    if (seenPaths.has(fullPath)) continue;
+    seenPaths.add(fullPath);
+
+    items.push({
+      key: `obj:${fullPath}`,
+      releaseId: null,
+      storagePath: fullPath,
+      fileName: info.name,
+      versionLabel:
+        fullPath === LATEST_APK_STORAGE_PATH ? 'Live APK File' : 'Old APK File',
+      fileSizeBytes: info.size,
+      updatedAt: info.updatedAt,
+      isLive: fullPath === LATEST_APK_STORAGE_PATH,
+    });
+  }
+
+  return { items, latestRelease, error: null };
+}
+
+export async function deleteAdminApkFile(item: AdminApkFileItem): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const pathsToRemove = new Set<string>();
+  const normalizedPath = item.storagePath.trim();
+
+  if (
+    normalizedPath.startsWith('releases/') &&
+    normalizedPath.toLowerCase().endsWith('.apk') &&
+    !normalizedPath.includes('..')
+  ) {
+    pathsToRemove.add(normalizedPath);
+  }
+
+  // If deleting the live release row, also remove its archive file if one exists alongside uchat-latest.apk
+  if (item.releaseId) {
+    const { data: row } = await supabase
+      .from('app_releases')
+      .select('storage_path_latest, storage_path_archive')
+      .eq('id', item.releaseId)
+      .maybeSingle();
+
+    const record = row as {
+      storage_path_latest?: string | null;
+      storage_path_archive?: string | null;
+    } | null;
+
+    for (const candidate of [
+      record?.storage_path_latest,
+      record?.storage_path_archive,
+    ]) {
+      const p = (candidate || '').trim();
+      if (
+        p.startsWith('releases/') &&
+        p.toLowerCase().endsWith('.apk') &&
+        !p.includes('..')
+      ) {
+        // Only remove uchat-latest.apk when deleting the live release itself
+        if (p === LATEST_APK_STORAGE_PATH && !item.isLive) continue;
+        pathsToRemove.add(p);
+      }
+    }
+  }
+
+  if (pathsToRemove.size > 0) {
+    const { error: storageErr } = await supabase.storage
+      .from(UCHAT_MEDIA_BUCKET)
+      .remove(Array.from(pathsToRemove));
+
+    if (storageErr) {
+      throw new Error(`Storage delete failed: ${storageErr.message}`);
+    }
+  }
+
+  if (item.releaseId) {
+    const { error: dbErr } = await supabase
+      .from('app_releases')
+      .delete()
+      .eq('id', item.releaseId);
+
+    if (dbErr) {
+      throw new Error(`Release record delete failed: ${dbErr.message}`);
+    }
+  } else if (normalizedPath === LATEST_APK_STORAGE_PATH) {
+    // If deleting uchat-latest.apk directly, also clear any lingering latest release rows so website buttons go linkless
+    const { error: dbErr } = await supabase
+      .from('app_releases')
+      .delete()
+      .eq('platform', 'android')
+      .eq('is_latest', true);
+
+    if (dbErr) {
+      throw new Error(`Release record cleanup failed: ${dbErr.message}`);
+    }
+  }
+
+  window.dispatchEvent(new CustomEvent('uchat-apk-release-updated'));
+}
+
 export async function fetchUserProfileSafely(
   userId: string,
   userMetadata?: Record<string, unknown>,
   email?: string | null
 ): Promise<UserProfileRecord> {
+  const metaUsername =
+    (typeof userMetadata?.username_lower === 'string'
+      ? userMetadata.username_lower
+      : typeof userMetadata?.username === 'string'
+        ? userMetadata.username
+        : email?.split('@')[0]) || '';
+
+  const metaIsAdmin =
+    userMetadata?.is_admin === true ||
+    (typeof userMetadata?.role === 'string' &&
+      userMetadata.role.toLowerCase() === 'admin') ||
+    metaUsername.trim().replace(/^@/, '').toLowerCase() === 'uchat';
+
   const supabase = getSupabaseClient();
   if (supabase) {
     const byId = await supabase
@@ -393,17 +635,42 @@ export async function fetchUserProfileSafely(
       .eq('id', userId)
       .maybeSingle();
 
-    if (!byId.error && byId.data) {
-      const row = byId.data as Record<string, unknown>;
+    let row = (!byId.error && byId.data
+      ? (byId.data as Record<string, unknown>)
+      : null);
+
+    if (!row) {
+      const byUserId = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (!byUserId.error && byUserId.data) {
+        row = byUserId.data as Record<string, unknown>;
+      }
+    }
+
+    if (row) {
+      const rowUsername =
+        typeof row.username === 'string' && row.username.trim()
+          ? row.username
+          : metaUsername || null;
+      const rowUsernameLower =
+        typeof row.username_lower === 'string' && row.username_lower.trim()
+          ? row.username_lower
+          : rowUsername
+            ? rowUsername.toLowerCase()
+            : null;
+      const rowIsAdmin =
+        row.is_admin === true ||
+        (typeof row.role === 'string' && row.role.toLowerCase() === 'admin');
+
       return {
         id: String(row.id ?? userId),
-        username: typeof row.username === 'string' ? row.username : null,
-        username_lower:
-          typeof row.username_lower === 'string'
-            ? row.username_lower
-            : typeof row.username === 'string'
-              ? row.username.toLowerCase()
-              : null,
+        user_id: typeof row.user_id === 'string' ? row.user_id : userId,
+        username: rowUsername,
+        username_lower: rowUsernameLower,
         display_name:
           typeof row.display_name === 'string'
             ? row.display_name
@@ -411,50 +678,218 @@ export async function fetchUserProfileSafely(
               ? row.full_name
               : null,
         email: typeof row.email === 'string' ? row.email : email ?? null,
-        is_admin: row.is_admin === true,
-      };
-    }
-
-    const byUserId = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('user_id', userId)
-      .maybeSingle();
-
-    if (!byUserId.error && byUserId.data) {
-      const row = byUserId.data as Record<string, unknown>;
-      return {
-        id: String(row.id ?? userId),
-        user_id: userId,
-        username: typeof row.username === 'string' ? row.username : null,
-        username_lower:
-          typeof row.username_lower === 'string'
-            ? row.username_lower
-            : typeof row.username === 'string'
-              ? row.username.toLowerCase()
-              : null,
-        display_name:
-          typeof row.display_name === 'string' ? row.display_name : null,
-        email: typeof row.email === 'string' ? row.email : email ?? null,
-        is_admin: row.is_admin === true,
+        is_admin: rowIsAdmin || metaIsAdmin,
       };
     }
   }
-
-  const metaUsername =
-    (typeof userMetadata?.username_lower === 'string'
-      ? userMetadata.username_lower
-      : typeof userMetadata?.username === 'string'
-        ? userMetadata.username
-        : email?.split('@')[0]) || '';
 
   return {
     id: userId,
     username: metaUsername,
     username_lower: metaUsername.toLowerCase(),
     email: email ?? null,
-    is_admin: userMetadata?.is_admin === true,
+    is_admin: metaIsAdmin,
   };
+}
+
+const TUS_CHUNK_SIZE_BYTES = 6 * 1024 * 1024; // Supabase Storage requires 6 MB chunks for TUS resumable uploads
+
+function encodeBase64Utf8(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function getSupabaseResumableEndpoints(): string[] {
+  const endpoints: string[] = [];
+  try {
+    const parsed = new URL(SUPABASE_URL);
+    // Prefer direct storage hostname for large files (per Supabase TUS docs)
+    if (
+      parsed.hostname.endsWith('.supabase.co') &&
+      !parsed.hostname.endsWith('.storage.supabase.co')
+    ) {
+      const ref = parsed.hostname.replace(/\.supabase\.co$/, '');
+      endpoints.push(
+        `https://${ref}.storage.supabase.co/storage/v1/upload/resumable`
+      );
+    }
+  } catch {
+    // ignore URL parse error
+  }
+  endpoints.push(`${SUPABASE_URL}/storage/v1/upload/resumable`);
+  return endpoints;
+}
+
+function formatStorageUploadError(status: number, rawBody: string, fileSizeBytes: number): Error {
+  let details = rawBody || `HTTP ${status}`;
+  try {
+    const parsed = JSON.parse(rawBody) as {
+      message?: string;
+      error?: string;
+    };
+    details = parsed.message || parsed.error || details;
+  } catch {
+    // keep raw details
+  }
+
+  const lower = details.toLowerCase();
+  if (
+    status === 413 ||
+    lower.includes('maximum allowed size') ||
+    lower.includes('exceeded') ||
+    lower.includes('entity too large') ||
+    lower.includes('payload too large')
+  ) {
+    return new Error(
+      `Supabase Storage rejected this ${formatFileSize(fileSizeBytes)} APK (${details}). In your Supabase Dashboard, open Storage → Settings and increase the Global file size limit to 100 MB (note: Supabase Free plan caps single files at 50 MB max; Pro plan allows up to 50 GB).`
+    );
+  }
+
+  return new Error(`Storage upload failed (${status}): ${details}`);
+}
+
+async function uploadFileViaTusResumable(params: {
+  objectPath: string;
+  file: File;
+  accessToken: string;
+  contentType: string;
+  onProgress: (fraction: number) => void;
+}): Promise<void> {
+  const { objectPath, file, accessToken, contentType, onProgress } = params;
+  const metadata = [
+    `bucketName ${encodeBase64Utf8(UCHAT_MEDIA_BUCKET)}`,
+    `objectName ${encodeBase64Utf8(objectPath)}`,
+    `contentType ${encodeBase64Utf8(contentType)}`,
+    `cacheControl ${encodeBase64Utf8('60')}`,
+  ].join(',');
+
+  const endpoints = getSupabaseResumableEndpoints();
+  let uploadUrl: string | null = null;
+  let lastError: Error | null = null;
+
+  for (const endpoint of endpoints) {
+    try {
+      const createRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          apikey: SUPABASE_ANON_KEY,
+          'Tus-Resumable': '1.0.0',
+          'Upload-Length': String(file.size),
+          'Upload-Metadata': metadata,
+          'x-upsert': 'true',
+        },
+      });
+
+      if (createRes.status >= 200 && createRes.status < 300) {
+        const loc = createRes.headers.get('Location');
+        if (!loc) {
+          throw new Error('Resumable upload did not return an upload Location.');
+        }
+        uploadUrl = new URL(loc, endpoint).toString();
+        break;
+      }
+
+      const errText = await createRes.text();
+      const formatted = formatStorageUploadError(
+        createRes.status,
+        errText,
+        file.size
+      );
+      // Do not retry other hostnames on 413/401/403 — those are authoritative server rejections
+      if (
+        createRes.status === 413 ||
+        createRes.status === 401 ||
+        createRes.status === 403
+      ) {
+        throw formatted;
+      }
+      lastError = formatted;
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        (err.message.includes('Global file size limit') ||
+          err.message.includes('(401)') ||
+          err.message.includes('(403)'))
+      ) {
+        throw err;
+      }
+      lastError =
+        err instanceof Error
+          ? err
+          : new Error('Network error starting resumable APK upload.');
+    }
+  }
+
+  if (!uploadUrl) {
+    throw lastError || new Error('Failed to start resumable APK upload.');
+  }
+
+  let offset = 0;
+  const totalBytes = file.size;
+
+  while (offset < totalBytes) {
+    const end = Math.min(offset + TUS_CHUNK_SIZE_BYTES, totalBytes);
+    const chunk = file.slice(offset, end);
+    const chunkStartOffset = offset;
+
+    const nextOffset = await new Promise<number>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PATCH', uploadUrl!, true);
+      xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
+      xhr.setRequestHeader('apikey', SUPABASE_ANON_KEY);
+      xhr.setRequestHeader('Tus-Resumable', '1.0.0');
+      xhr.setRequestHeader('Upload-Offset', String(chunkStartOffset));
+      xhr.setRequestHeader('Content-Type', 'application/offset+octet-stream');
+
+      xhr.upload.onprogress = (event) => {
+        if (totalBytes > 0) {
+          const uploadedSoFar = Math.min(
+            totalBytes,
+            chunkStartOffset + event.loaded
+          );
+          onProgress(uploadedSoFar / totalBytes);
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const serverOffsetHeader = xhr.getResponseHeader('Upload-Offset');
+          const parsedOffset = serverOffsetHeader
+            ? Number.parseInt(serverOffsetHeader, 10)
+            : Number.NaN;
+          const resolvedOffset = Number.isNaN(parsedOffset)
+            ? end
+            : parsedOffset;
+          onProgress(Math.min(1, resolvedOffset / totalBytes));
+          resolve(resolvedOffset);
+        } else {
+          reject(
+            formatStorageUploadError(xhr.status, xhr.responseText, totalBytes)
+          );
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(
+          new Error('Network error while uploading APK chunk to Supabase Storage.')
+        );
+      };
+
+      xhr.send(chunk);
+    });
+
+    if (nextOffset <= offset) {
+      throw new Error('Upload stalled while sending APK chunks.');
+    }
+    offset = nextOffset;
+  }
+
+  onProgress(1);
 }
 
 async function uploadFileToStorageWithProgress(params: {
@@ -464,6 +899,34 @@ async function uploadFileToStorageWithProgress(params: {
   onProgress: (fraction: number) => void;
 }): Promise<void> {
   const { objectPath, file, accessToken, onProgress } = params;
+
+  // Use TUS 6 MB Resumable Chunked Upload for files > 5 MB (required by Supabase for 50–100 MB APKs)
+  if (file.size > 5 * 1024 * 1024) {
+    try {
+      await uploadFileViaTusResumable({
+        objectPath,
+        file,
+        accessToken,
+        contentType: 'application/vnd.android.package-archive',
+        onProgress,
+      });
+      return;
+    } catch (tusErr) {
+      const msg = tusErr instanceof Error ? tusErr.message : '';
+      if (msg.includes('415') || msg.toLowerCase().includes('mime')) {
+        await uploadFileViaTusResumable({
+          objectPath,
+          file,
+          accessToken,
+          contentType: 'application/octet-stream',
+          onProgress,
+        });
+        return;
+      }
+      throw tusErr;
+    }
+  }
+
   const endpoint = `${SUPABASE_URL}/storage/v1/object/${UCHAT_MEDIA_BUCKET}/${objectPath}`;
 
   const runXhrUpload = (contentType: string) =>
@@ -490,17 +953,9 @@ async function uploadFileToStorageWithProgress(params: {
           onProgress(1);
           resolve();
         } else {
-          let details = xhr.responseText || xhr.statusText;
-          try {
-            const parsed = JSON.parse(xhr.responseText) as {
-              message?: string;
-              error?: string;
-            };
-            details = parsed.message || parsed.error || details;
-          } catch {
-            // keep raw details
-          }
-          reject(new Error(`Storage upload failed (${xhr.status}): ${details}`));
+          reject(
+            formatStorageUploadError(xhr.status, xhr.responseText, file.size)
+          );
         }
       };
 
@@ -518,30 +973,14 @@ async function uploadFileToStorageWithProgress(params: {
     return;
   } catch (firstErr) {
     const errMsg = firstErr instanceof Error ? firstErr.message : '';
+    if (errMsg.includes('Global file size limit')) {
+      throw firstErr;
+    }
     if (errMsg.includes('415') || errMsg.toLowerCase().includes('mime')) {
-      try {
-        await runXhrUpload('application/octet-stream');
-        return;
-      } catch {
-        // proceed to SDK fallback
-      }
+      await runXhrUpload('application/octet-stream');
+      return;
     }
-
-    const supabase = getSupabaseClient();
-    if (!supabase) throw firstErr;
-
-    const { error } = await supabase.storage
-      .from(UCHAT_MEDIA_BUCKET)
-      .upload(objectPath, file, {
-        upsert: true,
-        contentType: 'application/vnd.android.package-archive',
-        cacheControl: '60',
-      });
-
-    if (error) {
-      throw new Error(error.message || errMsg);
-    }
-    onProgress(1);
+    throw firstErr;
   }
 }
 
@@ -571,36 +1010,28 @@ export async function publishApkRelease(
     );
   }
 
-  const cleanVersion = input.versionName.trim().replace(/^v/i, '');
-  const archivePath = getVersionedArchivePath(cleanVersion, input.buildNumber);
-  const directLatestUrl = getPermanentLatestApkUrl();
-  const archiveUrl = getVersionedArchiveApkUrl(cleanVersion, input.buildNumber);
+  if (input.file.size > MAX_APK_FILE_SIZE_BYTES) {
+    throw new Error(
+      `APK file is too large (${formatFileSize(input.file.size)}). Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
+    );
+  }
 
-  // Step 1: Upload to `releases/uchat-latest.apk` with upsert: true (0% -> 48%)
+  const cleanVersion = input.versionName.trim().replace(/^v/i, '');
+  const directLatestUrl = getPermanentLatestApkUrl();
+
+  // Upload a single copy to `releases/uchat-latest.apk` via TUS resumable chunks (saves 50% storage & time)
   input.onProgress(2, `Uploading ${LATEST_APK_STORAGE_PATH}...`);
   await uploadFileToStorageWithProgress({
     objectPath: LATEST_APK_STORAGE_PATH,
     file: input.file,
     accessToken: session.access_token,
     onProgress: (fraction) => {
-      const pct = Math.round(2 + fraction * 46);
+      const pct = Math.round(2 + fraction * 90);
       input.onProgress(pct, `Uploading ${LATEST_APK_STORAGE_PATH}...`);
     },
   });
 
-  // Step 2: Upload to `releases/uchat-v${versionName}-b${buildNumber}.apk` with upsert: true (48% -> 92%)
-  input.onProgress(50, `Uploading ${archivePath}...`);
-  await uploadFileToStorageWithProgress({
-    objectPath: archivePath,
-    file: input.file,
-    accessToken: session.access_token,
-    onProgress: (fraction) => {
-      const pct = Math.round(50 + fraction * 42);
-      input.onProgress(pct, `Uploading ${archivePath}...`);
-    },
-  });
-
-  // Step 3: Update public.app_releases (92% -> 100%)
+  // Update public.app_releases (92% -> 100%)
   input.onProgress(94, 'Updating release metadata...');
 
   const { error: resetLatestErr } = await supabase
@@ -628,9 +1059,9 @@ export async function publishApkRelease(
     file_size_bytes: input.file.size,
     release_notes: input.releaseNotes.trim(),
     storage_path_latest: LATEST_APK_STORAGE_PATH,
-    storage_path_archive: archivePath,
+    storage_path_archive: LATEST_APK_STORAGE_PATH,
     download_url: directLatestUrl,
-    archive_url: archiveUrl,
+    archive_url: directLatestUrl,
     is_latest: true,
     uploaded_by: session.user.id,
     updated_at: new Date().toISOString(),

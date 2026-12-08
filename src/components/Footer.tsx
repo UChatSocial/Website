@@ -1,11 +1,13 @@
 import { UChatLogo } from './UChatLogo';
 import { UCHAT_WEB_URL } from './Navbar';
+import { useLatestApkRelease } from '../hooks/useLatestApkRelease';
 
 interface FooterProps {
   onNavigate: (path: string, hash?: string) => void;
 }
 
 export function Footer({ onNavigate }: FooterProps) {
+  const { hasActiveApk } = useLatestApkRelease();
   const handleLink = (
     event: React.MouseEvent<HTMLAnchorElement>,
     path: string,
@@ -60,13 +62,22 @@ export function Footer({ onNavigate }: FooterProps) {
                   </a>
                 </li>
                 <li>
-                  <a
-                    href="/download-apk"
-                    onClick={(event) => handleLink(event, '/download-apk')}
-                    className="transition-colors duration-150 hover:text-[#0B1A13]"
-                  >
-                    Direct APK Download
-                  </a>
+                  {hasActiveApk ? (
+                    <a
+                      href="/download-apk"
+                      onClick={(event) => handleLink(event, '/download-apk')}
+                      className="transition-colors duration-150 hover:text-[#0B1A13]"
+                    >
+                      Direct APK Download
+                    </a>
+                  ) : (
+                    <span
+                      aria-disabled="true"
+                      className="cursor-not-allowed select-none text-[#50685A]/55"
+                    >
+                      Direct APK Download
+                    </span>
+                  )}
                 </li>
               </ul>
             </div>

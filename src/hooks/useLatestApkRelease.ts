@@ -2,12 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AppReleaseRecord,
   fetchLatestApkRelease,
-  getPermanentLatestApkUrl,
   isSupabaseConfigured,
 } from '../lib/supabase';
 
 export interface LatestApkState {
   release: AppReleaseRecord | null;
+  hasActiveApk: boolean;
   loading: boolean;
   error: string | null;
   directApkUrl: string;
@@ -23,6 +23,7 @@ export function useLatestApkRelease(): LatestApkState {
 
   const refresh = useCallback(async () => {
     if (!isSupabaseConfigured()) {
+      setRelease(null);
       setLoading(false);
       setError(null);
       return;
@@ -53,10 +54,14 @@ export function useLatestApkRelease(): LatestApkState {
   }, [refresh]);
 
   const directApkUrl =
-    release?.download_url || getPermanentLatestApkUrl() || '/download-apk';
+    release?.download_url && release.download_url.startsWith('http')
+      ? release.download_url
+      : '';
+  const hasActiveApk = Boolean(release && directApkUrl);
 
   return {
     release,
+    hasActiveApk,
     loading,
     error,
     directApkUrl,
