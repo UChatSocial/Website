@@ -5,6 +5,7 @@ declare const __UCHAT_SUPABASE_ANON_KEY__: string | undefined;
 
 export const UCHAT_MEDIA_BUCKET = 'uchat-media';
 export const LATEST_APK_STORAGE_PATH = 'releases/uchat-latest.apk';
+const ADMIN_DEVICE_TOKEN_KEY = 'uchat_admin_device_token_v1';
 
 export interface AppReleaseRecord {
   id: string;
@@ -152,6 +153,187 @@ export function formatReleaseDate(isoDate: string | null | undefined): string {
   });
 }
 
+// =============================================================================
+// First-Device Admin Lock Helpers
+// =============================================================================
+
+async function sha256Hex(value: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(value);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Deterministic fallback if SubtleCrypto is unavailable
+  let h = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `fnv-${(h >>> 0).toString(16)}-${value.length}`;
+}
+
+export function getStoredAdminDeviceToken(): string | null {
+  try {
+    return window.localStorage.getItem(ADMIN_DEVICE_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function ensureAdminDeviceToken(): string {
+  const existing = getStoredAdminDeviceToken();
+  if (existing) return existing;
+
+  const bytes = new Uint8Array(32);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const token = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  try {
+    window.localStorage.setItem(ADMIN_DEVICE_TOKEN_KEY, token);
+  } catch {
+    // ignore storage quota errors
+  }
+  return token;
+}
+
+export async function checkAdminDeviceAccess(): Promise<{
+  allowed: boolean;
+  isRegistered: boolean;
+}> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return { allowed: true, isRegistered: false };
+  }
+
+  const storedToken = getStoredAdminDeviceToken();
+  const deviceHash = storedToken ? await sha256Hex(storedToken) : '';
+
+  const { data, error } = await supabase.rpc('check_admin_device_access', {
+    p_device_hash: deviceHash,
+  });
+
+  if (error || !data) {
+    // If the RPC has not been created yet, allow first-time setup until migration is run
+    return { allowed: true, isRegistered: false };
+  }
+
+  const res = data as { allowed?: boolean; is_registered?: boolean };
+  return {
+    allowed: res.allowed === true,
+    isRegistered: res.is_registered === true,
+  };
+}
+
+export async function registerCurrentAdminDevice(): Promise<{
+  allowed: boolean;
+  registeredNow: boolean;
+}> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return { allowed: false, registeredNow: false };
+  }
+
+  const token = ensureAdminDeviceToken();
+  const deviceHash = await sha256Hex(token);
+  const label =
+    typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 180) : '';
+
+  const { data, error } = await supabase.rpc('register_admin_device', {
+    p_device_hash: deviceHash,
+    p_device_label: label,
+  });
+
+  if (error) {
+    // If the RPC doesn't exist yet in Supabase, allow admin session after auth check
+    if (
+      error.message.includes('Could not find the function') ||
+      error.code === 'PGRST202' ||
+      error.code === '42883'
+    ) {
+      return { allowed: true, registeredNow: false };
+    }
+    return { allowed: false, registeredNow: false };
+  }
+
+  const res = (data || {}) as { allowed?: boolean; registered_now?: boolean };
+  return {
+    allowed: res.allowed === true,
+    registeredNow: res.registered_now === true,
+  };
+}
+
+export async function resolveAdminLoginEmails(
+  rawIdentifier: string
+): Promise<string[]> {
+  const supabase = getSupabaseClient();
+  const trimmed = rawIdentifier.trim();
+  const isDirectEmail = trimmed.includes('@') && !trimmed.startsWith('@');
+
+  if (isDirectEmail) {
+    return [trimmed.toLowerCase()];
+  }
+
+  const handleClean = trimmed.replace(/^@/, '').toLowerCase();
+  const candidates: string[] = [];
+
+  if (supabase) {
+    // 1. Authoritative SECURITY DEFINER RPC joining profiles + auth.users
+    const rpcRes = await supabase.rpc('resolve_uchat_admin_email', {
+      p_identifier: handleClean,
+    });
+    if (!rpcRes.error && typeof rpcRes.data === 'string' && rpcRes.data) {
+      candidates.push(rpcRes.data.trim().toLowerCase());
+    }
+
+    // 2. Fallback: check public.profiles directly if readable
+    const byLower = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('username_lower', handleClean)
+      .limit(1)
+      .maybeSingle();
+
+    let matched = byLower.data as Record<string, unknown> | null;
+    if (!matched) {
+      const byUsername = await supabase
+        .from('profiles')
+        .select('*')
+        .ilike('username', handleClean)
+        .limit(1)
+        .maybeSingle();
+      matched = byUsername.data as Record<string, unknown> | null;
+    }
+
+    if (matched && typeof matched.email === 'string' && matched.email) {
+      candidates.push(matched.email.trim().toLowerCase());
+    }
+  }
+
+  // 3. Common UChat synthetic email patterns
+  candidates.push(
+    `${handleClean}@uchat.app`,
+    `${handleClean}@uchat.local`,
+    `${handleClean}@uchat.com`,
+    `${handleClean}@uchat.internal`
+  );
+
+  return Array.from(new Set(candidates.filter(Boolean)));
+}
+
+// =============================================================================
+// APK Release Queries & Uploads
+// =============================================================================
+
 export async function fetchLatestApkRelease(): Promise<{
   release: AppReleaseRecord | null;
   error: string | null;
@@ -198,10 +380,6 @@ export async function fetchAllApkReleases(): Promise<{
   return { releases: (data as AppReleaseRecord[]) ?? [], error: null };
 }
 
-/**
- * Fetches the authenticated user's profile row using select('*') so it never fails
- * with HTTP 400 when optional columns (like display_name or is_admin) differ across schemas.
- */
 export async function fetchUserProfileSafely(
   userId: string,
   userMetadata?: Record<string, unknown>,
@@ -209,7 +387,6 @@ export async function fetchUserProfileSafely(
 ): Promise<UserProfileRecord> {
   const supabase = getSupabaseClient();
   if (supabase) {
-    // Try id = userId first
     const byId = await supabase
       .from('profiles')
       .select('*')
@@ -238,7 +415,6 @@ export async function fetchUserProfileSafely(
       };
     }
 
-    // Fallback: try user_id = userId
     const byUserId = await supabase
       .from('profiles')
       .select('*')
@@ -281,11 +457,6 @@ export async function fetchUserProfileSafely(
   };
 }
 
-/**
- * Uploads a file to Supabase Storage using FormData via XMLHttpRequest with `x-upsert: true`
- * (the exact wire format expected by Supabase Storage API) for accurate live upload progress %.
- * Falls back cleanly to `supabase.storage.from('uchat-media').upload(..., { upsert: true })`.
- */
 async function uploadFileToStorageWithProgress(params: {
   objectPath: string;
   file: File;
@@ -346,7 +517,6 @@ async function uploadFileToStorageWithProgress(params: {
     await runXhrUpload('application/vnd.android.package-archive');
     return;
   } catch (firstErr) {
-    // If bucket rejects android package MIME type (415), retry with application/octet-stream
     const errMsg = firstErr instanceof Error ? firstErr.message : '';
     if (errMsg.includes('415') || errMsg.toLowerCase().includes('mime')) {
       try {
@@ -388,9 +558,7 @@ export async function publishApkRelease(
 ): Promise<AppReleaseRecord> {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    throw new Error(
-      'Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY (or VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY) in Cloudflare Pages Environment Variables and redeploy.'
-    );
+    throw new Error('Supabase is not configured.');
   }
 
   const {
@@ -416,30 +584,24 @@ export async function publishApkRelease(
     accessToken: session.access_token,
     onProgress: (fraction) => {
       const pct = Math.round(2 + fraction * 46);
-      input.onProgress(
-        pct,
-        `Uploading permanent latest APK (${LATEST_APK_STORAGE_PATH})...`
-      );
+      input.onProgress(pct, `Uploading ${LATEST_APK_STORAGE_PATH}...`);
     },
   });
 
   // Step 2: Upload to `releases/uchat-v${versionName}-b${buildNumber}.apk` with upsert: true (48% -> 92%)
-  input.onProgress(50, `Uploading archive ${archivePath}...`);
+  input.onProgress(50, `Uploading ${archivePath}...`);
   await uploadFileToStorageWithProgress({
     objectPath: archivePath,
     file: input.file,
     accessToken: session.access_token,
     onProgress: (fraction) => {
       const pct = Math.round(50 + fraction * 42);
-      input.onProgress(
-        pct,
-        `Uploading versioned archive (${archivePath})...`
-      );
+      input.onProgress(pct, `Uploading ${archivePath}...`);
     },
   });
 
-  // Step 3: Mark previous releases as is_latest = false and insert/update public.app_releases (92% -> 100%)
-  input.onProgress(94, 'Saving release metadata to public.app_releases...');
+  // Step 3: Update public.app_releases (92% -> 100%)
+  input.onProgress(94, 'Updating release metadata...');
 
   const { error: resetLatestErr } = await supabase
     .from('app_releases')
@@ -448,9 +610,7 @@ export async function publishApkRelease(
     .eq('is_latest', true);
 
   if (resetLatestErr) {
-    throw new Error(
-      `APK files uploaded, but updating public.app_releases failed: ${resetLatestErr.message}. Run the SQL migration in Supabase SQL Editor first.`
-    );
+    throw new Error(resetLatestErr.message);
   }
 
   const { data: existingRow } = await supabase
@@ -497,7 +657,7 @@ export async function publishApkRelease(
     savedRow = data as AppReleaseRecord;
   }
 
-  input.onProgress(100, 'APK release published!');
+  input.onProgress(100, 'Upload complete!');
   window.dispatchEvent(new CustomEvent('uchat-apk-release-updated'));
   return savedRow;
 }

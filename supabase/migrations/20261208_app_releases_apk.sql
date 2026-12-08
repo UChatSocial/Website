@@ -1,12 +1,11 @@
 -- =============================================================================
--- UChat APK Release Manager & Public Latest APK Download Migration
+-- UChat APK Release Manager, Username Login Resolver & First-Device Admin Lock
 -- Bucket: uchat-media (paths: releases/uchat-latest.apk & releases/uchat-v*-b*.apk)
--- Table:  public.app_releases
+-- Tables: public.app_releases, public.admin_device_lock
 -- =============================================================================
 
 -- 1. Schema-safe Admin check helper
 -- Matches profile.is_admin === true OR lower(username_lower / username) === 'uchat'
--- Uses to_jsonb(p) so it NEVER fails even if optional columns differ in public.profiles.
 create or replace function public.is_uchat_admin()
 returns boolean
 language plpgsql
@@ -22,7 +21,6 @@ begin
     return false;
   end if;
 
-  -- Check public.profiles safely via JSONB projection
   begin
     select exists (
       select 1
@@ -45,7 +43,6 @@ begin
     return true;
   end if;
 
-  -- Fallback check on auth JWT metadata (if admin flag or username is stored in user_metadata)
   v_jwt_meta := coalesce(auth.jwt()->'user_metadata', '{}'::jsonb);
   if coalesce((v_jwt_meta->>'is_admin')::boolean, false) = true
      or lower(coalesce(v_jwt_meta->>'username_lower', v_jwt_meta->>'username', '')) = 'uchat'
@@ -57,7 +54,172 @@ begin
 end;
 $$;
 
--- 2. Create public.app_releases table
+-- 2. Resolve Admin Username -> Supabase Auth Email (fixes "Invalid login credentials" for @username login)
+-- Only resolves emails belonging to admin accounts (is_admin = true or username = 'uchat').
+create or replace function public.resolve_uchat_admin_email(p_identifier text)
+returns text
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_clean text := lower(trim(coalesce(p_identifier, '')));
+  v_handle text;
+  v_email text;
+begin
+  if v_clean = '' then
+    return null;
+  end if;
+
+  -- If user already typed an email address (e.g., admin@gmail.com), return it directly
+  if position('@' in v_clean) > 1 then
+    return v_clean;
+  end if;
+
+  v_handle := ltrim(v_clean, '@');
+
+  -- 1) Look up matching admin profile joined with auth.users
+  begin
+    select u.email
+    into v_email
+    from public.profiles p
+    join auth.users u
+      on u.id::text = (to_jsonb(p)->>'id')
+      or u.id::text = (to_jsonb(p)->>'user_id')
+    where (
+      lower(coalesce(to_jsonb(p)->>'username_lower', '')) = v_handle
+      or lower(coalesce(to_jsonb(p)->>'username', '')) = v_handle
+    )
+    and (
+      coalesce((to_jsonb(p)->>'is_admin')::boolean, false) = true
+      or lower(coalesce(to_jsonb(p)->>'username_lower', to_jsonb(p)->>'username', '')) = 'uchat'
+    )
+    limit 1;
+  exception
+    when undefined_table then
+      v_email := null;
+  end;
+
+  if v_email is not null then
+    return v_email;
+  end if;
+
+  -- 2) Fallback: check auth.users metadata or email prefix for admin account
+  select u.email
+  into v_email
+  from auth.users u
+  where (
+    lower(coalesce(u.raw_user_meta_data->>'username_lower', u.raw_user_meta_data->>'username', '')) = v_handle
+    or split_part(lower(coalesce(u.email, '')), '@', 1) = v_handle
+  )
+  and (
+    coalesce((u.raw_user_meta_data->>'is_admin')::boolean, false) = true
+    or v_handle = 'uchat'
+  )
+  limit 1;
+
+  return v_email;
+end;
+$$;
+
+grant execute on function public.resolve_uchat_admin_email(text) to anon, authenticated;
+
+-- 3. First-Device Admin Lock Table & RPCs
+-- Registers the very first device where the admin logs in.
+-- Any other device visiting /admin receives allowed = false -> renders "No page found".
+-- (To reset device lock in the future, run: DELETE FROM public.admin_device_lock;)
+create table if not exists public.admin_device_lock (
+  id integer primary key default 1 check (id = 1),
+  device_token_hash text not null,
+  registered_by uuid references auth.users(id) on delete set null,
+  device_label text,
+  registered_at timestamptz not null default now()
+);
+
+alter table public.admin_device_lock enable row level security;
+
+-- Lock down direct table access completely; interact only via SECURITY DEFINER RPCs
+revoke all on public.admin_device_lock from anon, authenticated;
+
+create or replace function public.check_admin_device_access(p_device_hash text default '')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_registered_hash text;
+begin
+  select device_token_hash
+  into v_registered_hash
+  from public.admin_device_lock
+  where id = 1;
+
+  -- No admin device registered yet -> allow first-time admin login
+  if v_registered_hash is null then
+    return jsonb_build_object('allowed', true, 'is_registered', false);
+  end if;
+
+  -- Registered device matches
+  if coalesce(p_device_hash, '') <> '' and v_registered_hash = p_device_hash then
+    return jsonb_build_object('allowed', true, 'is_registered', true);
+  end if;
+
+  -- Unregistered device -> deny access (frontend displays "No page found")
+  return jsonb_build_object('allowed', false, 'is_registered', true);
+end;
+$$;
+
+create or replace function public.register_admin_device(
+  p_device_hash text,
+  p_device_label text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_existing_hash text;
+begin
+  if not public.is_uchat_admin() then
+    return jsonb_build_object('allowed', false, 'error', 'Not an admin account');
+  end if;
+
+  if coalesce(trim(p_device_hash), '') = '' then
+    return jsonb_build_object('allowed', false, 'error', 'Missing device hash');
+  end if;
+
+  select device_token_hash
+  into v_existing_hash
+  from public.admin_device_lock
+  where id = 1;
+
+  if v_existing_hash is null then
+    insert into public.admin_device_lock (id, device_token_hash, registered_by, device_label)
+    values (1, trim(p_device_hash), auth.uid(), left(coalesce(p_device_label, ''), 200))
+    on conflict (id) do nothing;
+
+    select device_token_hash into v_existing_hash from public.admin_device_lock where id = 1;
+    if v_existing_hash = trim(p_device_hash) then
+      return jsonb_build_object('allowed', true, 'registered_now', true);
+    else
+      return jsonb_build_object('allowed', false, 'registered_now', false);
+    end if;
+  end if;
+
+  if v_existing_hash = trim(p_device_hash) then
+    return jsonb_build_object('allowed', true, 'registered_now', false);
+  end if;
+
+  return jsonb_build_object('allowed', false, 'registered_now', false);
+end;
+$$;
+
+grant execute on function public.check_admin_device_access(text) to anon, authenticated;
+grant execute on function public.register_admin_device(text, text) to authenticated;
+
+-- 4. Create public.app_releases table
 create table if not exists public.app_releases (
   id uuid primary key default gen_random_uuid(),
   platform text not null default 'android',
@@ -94,7 +256,7 @@ create trigger trg_app_releases_updated_at
   for each row
   execute function public.set_app_releases_updated_at();
 
--- 3. Enable RLS & Configure Policies on public.app_releases
+-- 5. Enable RLS & Configure Policies on public.app_releases
 alter table public.app_releases enable row level security;
 
 drop policy if exists "Public can read app_releases" on public.app_releases;
@@ -129,8 +291,7 @@ create policy "Admins can delete app_releases"
 grant select on public.app_releases to anon, authenticated;
 grant insert, update, delete on public.app_releases to authenticated;
 
--- 4. Supabase Storage Bucket & Policies for uchat-media under 'releases/%'
--- Ensure public bucket 'uchat-media' allows APK MIME types and large APK file sizes
+-- 6. Supabase Storage Bucket & Policies for uchat-media under 'releases/%'
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('uchat-media', 'uchat-media', true, 262144000, null)
 on conflict (id) do update
@@ -138,7 +299,6 @@ on conflict (id) do update
       file_size_limit = greatest(coalesce(storage.buckets.file_size_limit, 0), 262144000),
       allowed_mime_types = null;
 
--- Public download access to releases/%
 drop policy if exists "Public can download APK releases" on storage.objects;
 create policy "Public can download APK releases"
   on storage.objects
@@ -149,7 +309,6 @@ create policy "Public can download APK releases"
     and name like 'releases/%'
   );
 
--- Admin upload (INSERT) to releases/%
 drop policy if exists "Admins can upload APK releases" on storage.objects;
 create policy "Admins can upload APK releases"
   on storage.objects
@@ -161,7 +320,6 @@ create policy "Admins can upload APK releases"
     and public.is_uchat_admin()
   );
 
--- Admin overwrite (UPDATE for upsert: true) to releases/%
 drop policy if exists "Admins can overwrite APK releases" on storage.objects;
 create policy "Admins can overwrite APK releases"
   on storage.objects
@@ -178,7 +336,6 @@ create policy "Admins can overwrite APK releases"
     and public.is_uchat_admin()
   );
 
--- Admin DELETE permission on releases/% (required by Storage upsert/replace operations)
 drop policy if exists "Admins can delete APK releases" on storage.objects;
 create policy "Admins can delete APK releases"
   on storage.objects
@@ -190,9 +347,7 @@ create policy "Admins can delete APK releases"
     and public.is_uchat_admin()
   );
 
--- 5. Protect releases/% inside uchat-media from Chat Media Cleanup RPCs
--- Automated cleanup jobs / non-admin RPCs have auth.uid() = NULL (or non-admin),
--- so they are blocked from ever deleting releases/%. Authenticated admins using upsert: true remain allowed.
+-- 7. Protect releases/% inside uchat-media from Chat Media Cleanup RPCs
 create or replace function public.protect_uchat_release_apks()
 returns trigger
 language plpgsql
@@ -214,6 +369,3 @@ create trigger trg_protect_uchat_release_apks
   before delete on storage.objects
   for each row
   execute function public.protect_uchat_release_apks();
-
--- NOTE for existing Chat Media Cleanup RPCs:
--- Always include `AND name NOT LIKE 'releases/%'` when pruning storage.objects.

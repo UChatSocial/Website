@@ -20,7 +20,6 @@ const NAV_ITEMS: ReadonlyArray<{
   { label: 'UChat Web', path: '/', hash: 'uchat-web' },
   { label: 'Platforms', path: '/', hash: 'platforms' },
   { label: 'Privacy', path: '/privacy' },
-  { label: 'Admin', path: '/admin' },
 ];
 
 export function Navbar({ currentPath, onNavigate }: NavbarProps) {
@@ -178,17 +177,6 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
               </a>
             ))}
             <div className="my-2 h-px bg-[#0B2416]/10" />
-            <a
-              href="/admin"
-              onClick={(event) => handleLegalClick(event, '/admin')}
-              className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#EBF2EE] ${
-                currentPath === '/admin'
-                  ? 'text-[#0E7A3D]'
-                  : 'text-[#50685A] hover:text-[#0B1A13]'
-              }`}
-            >
-              Admin APK Release Manager
-            </a>
             <a
               href="/privacy"
               onClick={(event) => handleLegalClick(event, '/privacy')}

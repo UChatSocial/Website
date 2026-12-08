@@ -31,7 +31,7 @@ const ROUTE_TITLES: Record<RoutePath, string> = {
   '/': 'UChat — Private Real-Time Messaging for Android & Desktop',
   '/privacy': 'Privacy Policy — UChat',
   '/terms': 'Terms & Conditions — UChat',
-  '/admin': 'Admin APK Release Manager — UChat',
+  '/admin': 'UChat',
   '/download-apk': 'Downloading UChat Android APK — UChat',
 };
 
@@ -117,9 +117,13 @@ export default function App() {
     [currentPath]
   );
 
+  const isAdminRoute = currentPath === '/admin';
+
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAF9] text-[#0B1A13]">
-      <Navbar currentPath={currentPath} onNavigate={navigate} />
+      {!isAdminRoute && (
+        <Navbar currentPath={currentPath} onNavigate={navigate} />
+      )}
 
       <main className="flex-1">
         {currentPath === '/privacy' && (
@@ -135,7 +139,7 @@ export default function App() {
         {currentPath === '/' && <HomePage />}
       </main>
 
-      <Footer onNavigate={navigate} />
+      {!isAdminRoute && <Footer onNavigate={navigate} />}
     </div>
   );
 }

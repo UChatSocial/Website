@@ -120,13 +120,6 @@ export function DownloadApkRedirectPage({
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => onNavigate('/admin')}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
-              >
-                Open Admin Release Manager
-              </button>
-              <button
-                type="button"
                 onClick={() => onNavigate('/')}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#0B2416]/15 bg-white px-4 py-2.5 text-sm font-medium text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D]"
               >
