@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, Menu, X } from 'lucide-react';
+import { ArrowUpRight, Download, Menu, X } from 'lucide-react';
 import { UChatLogo } from './UChatLogo';
+import { useLatestApkRelease } from '../hooks/useLatestApkRelease';
+import { formatFileSize } from '../lib/supabase';
 
 export const UCHAT_WEB_URL = 'https://web-uchat.pages.dev/';
 
@@ -18,10 +20,19 @@ const NAV_ITEMS: ReadonlyArray<{
   { label: 'UChat Web', path: '/', hash: 'uchat-web' },
   { label: 'Platforms', path: '/', hash: 'platforms' },
   { label: 'Privacy', path: '/privacy' },
+  { label: 'Admin', path: '/admin' },
 ];
 
 export function Navbar({ currentPath, onNavigate }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { release, directApkUrl } = useLatestApkRelease();
+
+  const versionBadge = release?.version_name
+    ? `v${release.version_name.replace(/^v/i, '')}`
+    : 'Latest';
+  const sizeBadge = release?.file_size_bytes
+    ? ` · ${formatFileSize(release.file_size_bytes)}`
+    : '';
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -80,7 +91,7 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
         {/* Zone 2: Clean single-line text links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden items-center gap-8 md:flex"
+          className="hidden items-center gap-7 md:flex"
         >
           {NAV_ITEMS.map((item) => {
             const href = item.hash ? `/#${item.hash}` : item.path;
@@ -104,16 +115,19 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
           })}
         </nav>
 
-        {/* Zone 3: Primary CTA + Mobile Drawer Trigger */}
+        {/* Zone 3: Primary Action + Mobile Drawer Trigger */}
         <div className="flex shrink-0 items-center gap-3">
           <a
-            href={UCHAT_WEB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={directApkUrl}
+            download="uchat-latest.apk"
             className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] md:inline-flex"
+            title={`Download Latest Android APK (${versionBadge}${sizeBadge})`}
           >
-            <span>Open UChat Web</span>
-            <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span>Download UChat APK</span>
+            <span className="font-mono text-xs font-bold tabular-nums text-[#06140C]/80">
+              {versionBadge}
+            </span>
           </a>
 
           <button
@@ -158,6 +172,17 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
             ))}
             <div className="my-2 h-px bg-[#0B2416]/10" />
             <a
+              href="/admin"
+              onClick={(event) => handleLegalClick(event, '/admin')}
+              className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#EBF2EE] ${
+                currentPath === '/admin'
+                  ? 'text-[#0E7A3D]'
+                  : 'text-[#50685A] hover:text-[#0B1A13]'
+              }`}
+            >
+              Admin APK Release Manager
+            </a>
+            <a
               href="/privacy"
               onClick={(event) => handleLegalClick(event, '/privacy')}
               className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#EBF2EE] ${
@@ -179,12 +204,23 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
             >
               Terms &amp; Conditions
             </a>
-            <div className="pt-3">
+            <div className="mt-3 flex flex-col gap-2">
+              <a
+                href={directApkUrl}
+                download="uchat-latest.apk"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  Download Latest Android APK ({versionBadge}
+                  {sizeBadge})
+                </span>
+              </a>
               <a
                 href={UCHAT_WEB_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#0B2416]/15 bg-white px-4 py-2.5 text-sm font-semibold text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D]"
               >
                 <span>Open UChat Web</span>
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />

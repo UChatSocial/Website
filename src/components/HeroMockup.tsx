@@ -13,6 +13,7 @@ import {
   VideoOff,
 } from 'lucide-react';
 import { UChatLogo } from './UChatLogo';
+import { LatestApkDownloadButton } from './LatestApkDownloadButton';
 
 interface ThreadMessage {
   id: string;
@@ -323,6 +324,11 @@ export function HeroMockup() {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Web App Sidebar / Settings Latest Android APK Download Box */}
+            <div className="p-3">
+              <LatestApkDownloadButton variant="sidebar" />
             </div>
           </div>
 

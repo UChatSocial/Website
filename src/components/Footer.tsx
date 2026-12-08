@@ -61,11 +61,20 @@ export function Footer({ onNavigate }: FooterProps) {
                 </li>
                 <li>
                   <a
-                    href="/#uchat-web"
-                    onClick={(event) => handleLink(event, '/', 'uchat-web')}
+                    href="/download-apk"
+                    onClick={(event) => handleLink(event, '/download-apk')}
                     className="transition-colors duration-150 hover:text-[#0B1A13]"
                   >
-                    How Pairing Works
+                    Direct APK Download
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/admin"
+                    onClick={(event) => handleLink(event, '/admin')}
+                    className="transition-colors duration-150 hover:text-[#0B1A13]"
+                  >
+                    Admin Release Manager
                   </a>
                 </li>
               </ul>

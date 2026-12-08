@@ -1,17 +1,11 @@
-import { ArrowDown, ArrowUpRight, Globe, Smartphone } from 'lucide-react';
+import { ArrowUpRight, Globe, Smartphone } from 'lucide-react';
 import { TopPosterBanner } from '../components/TopPosterBanner';
 import { HeroMockup } from '../components/HeroMockup';
 import { PairingPreview } from '../components/PairingPreview';
 import { UCHAT_WEB_URL } from '../components/Navbar';
+import { LatestApkDownloadButton } from '../components/LatestApkDownloadButton';
 
 export function HomePage() {
-  const handleScrollToPairing = () => {
-    const element = document.getElementById('uchat-web');
-    if (element) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
   return (
     <>
       {/* Edge-to-Edge Top Poster Banner */}
@@ -48,28 +42,24 @@ export function HomePage() {
                 QR-linked access on desktop.
               </p>
 
-              <div className="mt-8 flex flex-wrap items-center gap-3.5">
-                <a
-                  href={UCHAT_WEB_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#25D366] px-6 py-3 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
-                >
-                  <span>Open UChat Web</span>
-                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                </a>
+              {/* Prominent Public Download Latest Android APK Button + Live Supabase Metadata */}
+              <div className="mt-8 space-y-3">
+                <LatestApkDownloadButton variant="hero" showCopyLink />
 
-                <button
-                  type="button"
-                  onClick={handleScrollToPairing}
-                  className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#0B2416]/15 bg-white px-5 py-3 text-sm font-semibold text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D]/50 hover:text-[#0E7A3D]"
-                >
-                  <span>How Pairing Works</span>
-                  <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                </button>
+                <div className="pt-1">
+                  <a
+                    href={UCHAT_WEB_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#0B2416]/15 bg-white px-5 py-2.5 text-sm font-semibold text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D]/50 hover:text-[#0E7A3D]"
+                  >
+                    <span>Open UChat Web</span>
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                </div>
               </div>
 
-              <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#50685A]">
+              <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#50685A]">
                 <span>No phone number required</span>
                 <span aria-hidden="true">·</span>
                 <span>HD WebRTC Calls</span>
@@ -353,7 +343,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Platform Availability Section */}
+      {/* Platform Availability & Direct APK Download Section */}
       <section id="platforms" className="scroll-mt-20 py-20 sm:py-24 lg:py-28">
         <div className="mx-auto max-w-6xl px-5 sm:px-8">
           <div className="max-w-2xl">
@@ -364,14 +354,15 @@ export function HomePage() {
               Built for Android and Desktop Web.
             </h2>
             <p className="mt-4 text-base leading-relaxed text-[#50685A]">
-              Use UChat on Android as your primary device and link any modern
-              desktop browser seamlessly through UChat Web.
+              Download the latest UChat Android APK directly from our official
+              release channel and link any modern desktop browser through UChat
+              Web.
             </p>
           </div>
 
           <div className="mt-12 grid grid-cols-1 items-stretch gap-6 md:grid-cols-2">
-            {/* Card 1: UChat for Android (No Download Button) */}
-            <div className="flex flex-col justify-between rounded-2xl border border-[#0B2416]/10 bg-white p-8">
+            {/* Card 1: UChat for Android (Live Supabase APK Release Download) */}
+            <div className="flex flex-col justify-between rounded-2xl border border-[#17B274]/30 bg-white p-8">
               <div>
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#17B274]/25 bg-[#E8F7EE] text-[#0E7A3D]">
@@ -403,25 +394,19 @@ export function HomePage() {
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-4">
-                    <dt className="text-[#50685A]">Desktop Linking</dt>
-                    <dd className="text-[#0B1A13]">
-                      QR Scan &amp; 8-Character Code
-                    </dd>
+                    <dt className="text-[#50685A]">Direct Auto-Download URL</dt>
+                    <dd className="text-[#0E7A3D]">/download-apk</dd>
                   </div>
                 </dl>
               </div>
 
-              <div className="mt-8 border-t border-[#0B2416]/8 pt-5 text-xs leading-relaxed text-[#50685A]">
-                Open UChat on your Android device and go to{' '}
-                <span className="font-medium text-[#0B1A13]">
-                  Settings → Linked Devices
-                </span>{' '}
-                to connect your desktop browser.
+              <div className="mt-8 border-t border-[#0B2416]/8 pt-5">
+                <LatestApkDownloadButton variant="card" showCopyLink />
               </div>
             </div>
 
             {/* Card 2: UChat Web for Desktop */}
-            <div className="flex flex-col justify-between rounded-2xl border border-[#17B274]/30 bg-white p-8">
+            <div className="flex flex-col justify-between rounded-2xl border border-[#0B2416]/10 bg-white p-8">
               <div>
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#0B2416]/12 bg-[#F4F8F6] text-[#0B1A13]">
@@ -463,7 +448,7 @@ export function HomePage() {
                   href={UCHAT_WEB_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#25D366] px-6 py-3 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#0B2416]/15 bg-white px-6 py-3 text-sm font-semibold text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D] hover:text-[#0E7A3D]"
                 >
                   <span>Open UChat Web</span>
                   <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
