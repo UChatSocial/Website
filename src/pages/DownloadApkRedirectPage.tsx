@@ -1,6 +1,10 @@
 import { useEffect } from 'react';
 import { AlertCircle, ArrowLeft, Download } from 'lucide-react';
-import { formatFileSize, formatReleaseDate } from '../lib/supabase';
+import {
+  formatFileSize,
+  formatReleaseDate,
+  getReleaseDownloadFileName,
+} from '../lib/supabase';
 import { useLatestApkRelease } from '../hooks/useLatestApkRelease';
 
 interface DownloadApkRedirectPageProps {
@@ -12,6 +16,7 @@ export function DownloadApkRedirectPage({
 }: DownloadApkRedirectPageProps) {
   const { release, hasActiveApk, loading, directApkUrl, configured } =
     useLatestApkRelease();
+  const downloadFileName = getReleaseDownloadFileName(directApkUrl);
 
   useEffect(() => {
     if (!loading && hasActiveApk && directApkUrl.startsWith('http')) {
@@ -85,12 +90,12 @@ export function DownloadApkRedirectPage({
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <a
                 href={directApkUrl}
-                download="uchat-latest.apk"
+                download={downloadFileName}
                 rel="noopener noreferrer"
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                <span>Download uchat-latest.apk Now</span>
+                <span>Download {downloadFileName} Now</span>
               </a>
 
               <button

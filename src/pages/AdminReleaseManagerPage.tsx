@@ -20,6 +20,7 @@ import {
   formatReleaseDate,
   getPermanentLatestApkUrl,
   getSupabaseClient,
+  isSupportedReleaseFileName,
   isUChatAdminProfile,
   MAX_APK_FILE_SIZE_BYTES,
   MAX_APK_FILE_SIZE_MB,
@@ -254,14 +255,17 @@ export function AdminReleaseManagerPage({
       setSelectedFile(null);
       return;
     }
-    if (!file.name.toLowerCase().endsWith('.apk')) {
-      setUploadError('Please select a valid .apk file.');
+    if (!isSupportedReleaseFileName(file.name)) {
+      setUploadError('Please select a valid .zip or .apk file.');
       setSelectedFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
       return;
     }
     if (file.size > MAX_APK_FILE_SIZE_BYTES) {
       setUploadError(
-        `APK file is ${formatFileSize(file.size)}. Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
+        `File is ${formatFileSize(file.size)}. Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
       );
       setSelectedFile(null);
       if (fileInputRef.current) {
@@ -277,13 +281,13 @@ export function AdminReleaseManagerPage({
     setUploadError(null);
 
     if (!selectedFile) {
-      setUploadError('Please select an .apk file.');
+      setUploadError('Please select a .zip or .apk file.');
       return;
     }
 
     if (selectedFile.size > MAX_APK_FILE_SIZE_BYTES) {
       setUploadError(
-        `APK file is ${formatFileSize(selectedFile.size)}. Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
+        `File is ${formatFileSize(selectedFile.size)}. Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
       );
       return;
     }
@@ -558,7 +562,9 @@ export function AdminReleaseManagerPage({
       <div className="w-full max-w-md space-y-5">
         <div className="rounded-2xl border border-[#0B2416]/10 bg-white p-7 shadow-xs">
           <div className="flex items-center justify-between gap-3">
-            <h1 className="text-lg font-bold text-[#0B1A13]">Upload APK</h1>
+            <h1 className="text-lg font-bold text-[#0B1A13]">
+              Upload Release (ZIP / APK)
+            </h1>
             <button
               type="button"
               onClick={handleLogOut}
@@ -576,7 +582,7 @@ export function AdminReleaseManagerPage({
                   htmlFor="apk-file-input"
                   className="block text-xs font-semibold text-[#0B1A13]"
                 >
-                  APK File (.apk)
+                  Release File (.zip or .apk)
                 </label>
                 <span className="font-mono text-[11px] text-[#50685A]">
                   Max {MAX_APK_FILE_SIZE_MB} MB
@@ -586,7 +592,7 @@ export function AdminReleaseManagerPage({
                 ref={fileInputRef}
                 id="apk-file-input"
                 type="file"
-                accept=".apk,application/vnd.android.package-archive"
+                accept=".zip,.apk,application/zip,application/x-zip-compressed,application/vnd.android.package-archive"
                 onChange={handleFileChange}
                 disabled={uploading}
                 className="mt-1.5 block w-full cursor-pointer rounded-xl border border-dashed border-[#0B2416]/25 bg-[#F8FAF9] px-3.5 py-3 text-xs text-[#0B1A13] file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[#25D366] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#06140C] hover:border-[#0E7A3D]"

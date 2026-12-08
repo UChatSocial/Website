@@ -5,9 +5,27 @@ declare const __UCHAT_SUPABASE_ANON_KEY__: string | undefined;
 
 export const UCHAT_MEDIA_BUCKET = 'uchat-media';
 export const LATEST_APK_STORAGE_PATH = 'releases/uchat-latest.apk';
+export const LATEST_ZIP_STORAGE_PATH = 'releases/uchat-latest.zip';
 export const MAX_APK_FILE_SIZE_MB = 100;
 export const MAX_APK_FILE_SIZE_BYTES = MAX_APK_FILE_SIZE_MB * 1024 * 1024;
 const ADMIN_DEVICE_TOKEN_KEY = 'uchat_admin_device_token_v1';
+
+export function isSupportedReleaseFileName(fileName: string): boolean {
+  const lower = fileName.trim().toLowerCase();
+  return lower.endsWith('.zip') || lower.endsWith('.apk');
+}
+
+export function isLiveReleasePath(storagePath: string): boolean {
+  const cleaned = storagePath.trim().toLowerCase();
+  return (
+    cleaned === LATEST_APK_STORAGE_PATH || cleaned === LATEST_ZIP_STORAGE_PATH
+  );
+}
+
+export function getReleaseDownloadFileName(urlOrPath: string): string {
+  const lower = urlOrPath.trim().toLowerCase().split('?')[0];
+  return lower.endsWith('.zip') ? 'uchat-latest.zip' : 'uchat-latest.apk';
+}
 
 export interface AppReleaseRecord {
   id: string;
@@ -85,16 +103,20 @@ export function getSupabaseClient(): SupabaseClient | null {
   return cachedClient;
 }
 
-/**
- * Permanent public Supabase Storage direct APK download URL:
- * ${SUPABASE_URL}/storage/v1/object/public/uchat-media/releases/uchat-latest.apk
- */
-export function getPermanentLatestApkUrl(customBaseUrl?: string): string {
+export function getStoragePublicUrl(
+  objectPath: string,
+  customBaseUrl?: string
+): string {
   const base = (customBaseUrl ?? SUPABASE_URL).trim().replace(/\/+$/, '');
+  const cleanPath = objectPath.trim().replace(/^\/+/, '');
   if (!base || !base.startsWith('http') || base.includes('YOUR_PROJECT_ID')) {
     return '';
   }
-  return `${base}/storage/v1/object/public/${UCHAT_MEDIA_BUCKET}/${LATEST_APK_STORAGE_PATH}`;
+  return `${base}/storage/v1/object/public/${UCHAT_MEDIA_BUCKET}/${cleanPath}`;
+}
+
+export function getPermanentLatestApkUrl(customBaseUrl?: string): string {
+  return getStoragePublicUrl(LATEST_APK_STORAGE_PATH, customBaseUrl);
 }
 
 export function getVersionedArchivePath(
@@ -452,7 +474,7 @@ export async function fetchAdminApkFiles(): Promise<{
 
   if (!storageListRes.error && Array.isArray(storageListRes.data)) {
     for (const obj of storageListRes.data) {
-      if (!obj?.name || !obj.name.toLowerCase().endsWith('.apk')) continue;
+      if (!obj?.name || !isSupportedReleaseFileName(obj.name)) continue;
       const fullPath = `releases/${obj.name}`;
       const meta = (obj.metadata ?? {}) as Record<string, unknown>;
       const rawSize =
@@ -506,21 +528,21 @@ export async function fetchAdminApkFiles(): Promise<{
     });
   }
 
-  // 2. Any extra/old .apk files inside uchat-media/releases/ (including old versioned archives or orphaned uchat-latest.apk)
+  // 2. Any extra/old .apk or .zip files inside uchat-media/releases/
   for (const [fullPath, info] of storageSizeMap.entries()) {
     if (seenPaths.has(fullPath)) continue;
     seenPaths.add(fullPath);
 
+    const isLiveFile = isLiveReleasePath(fullPath);
     items.push({
       key: `obj:${fullPath}`,
       releaseId: null,
       storagePath: fullPath,
       fileName: info.name,
-      versionLabel:
-        fullPath === LATEST_APK_STORAGE_PATH ? 'Live APK File' : 'Old APK File',
+      versionLabel: isLiveFile ? 'Live Release File' : 'Old Release File',
       fileSizeBytes: info.size,
       updatedAt: info.updatedAt,
-      isLive: fullPath === LATEST_APK_STORAGE_PATH,
+      isLive: isLiveFile,
     });
   }
 
@@ -538,13 +560,12 @@ export async function deleteAdminApkFile(item: AdminApkFileItem): Promise<void> 
 
   if (
     normalizedPath.startsWith('releases/') &&
-    normalizedPath.toLowerCase().endsWith('.apk') &&
+    isSupportedReleaseFileName(normalizedPath) &&
     !normalizedPath.includes('..')
   ) {
     pathsToRemove.add(normalizedPath);
   }
 
-  // If deleting the live release row, also remove its archive file if one exists alongside uchat-latest.apk
   if (item.releaseId) {
     const { data: row } = await supabase
       .from('app_releases')
@@ -564,37 +585,58 @@ export async function deleteAdminApkFile(item: AdminApkFileItem): Promise<void> 
       const p = (candidate || '').trim();
       if (
         p.startsWith('releases/') &&
-        p.toLowerCase().endsWith('.apk') &&
+        isSupportedReleaseFileName(p) &&
         !p.includes('..')
       ) {
-        // Only remove uchat-latest.apk when deleting the live release itself
-        if (p === LATEST_APK_STORAGE_PATH && !item.isLive) continue;
+        if (isLiveReleasePath(p) && !item.isLive) continue;
         pathsToRemove.add(p);
       }
     }
   }
 
   if (pathsToRemove.size > 0) {
-    const { error: storageErr } = await supabase.storage
+    const targetPaths = Array.from(pathsToRemove);
+    const { data: removedData, error: storageErr } = await supabase.storage
       .from(UCHAT_MEDIA_BUCKET)
-      .remove(Array.from(pathsToRemove));
+      .remove(targetPaths);
 
     if (storageErr) {
       throw new Error(`Storage delete failed: ${storageErr.message}`);
     }
+
+    // Supabase Storage returns empty array without error when RLS DELETE policy blocks removal — verify file is actually gone
+    if (!removedData || removedData.length === 0) {
+      const checkList = await supabase.storage
+        .from(UCHAT_MEDIA_BUCKET)
+        .list('releases', { limit: 100 });
+      const stillPresent = (checkList.data ?? []).some((obj) =>
+        targetPaths.includes(`releases/${obj.name}`)
+      );
+      if (stillPresent) {
+        throw new Error(
+          'Storage delete was blocked by Supabase RLS policy or delete trigger. Run the updated delete-policy SQL in Supabase SQL Editor, then try again.'
+        );
+      }
+    }
   }
 
   if (item.releaseId) {
-    const { error: dbErr } = await supabase
+    const { data: deletedRows, error: dbErr } = await supabase
       .from('app_releases')
       .delete()
-      .eq('id', item.releaseId);
+      .eq('id', item.releaseId)
+      .select('id');
 
     if (dbErr) {
       throw new Error(`Release record delete failed: ${dbErr.message}`);
     }
-  } else if (normalizedPath === LATEST_APK_STORAGE_PATH) {
-    // If deleting uchat-latest.apk directly, also clear any lingering latest release rows so website buttons go linkless
+
+    if (!deletedRows || deletedRows.length === 0) {
+      throw new Error(
+        'Database delete was blocked by Supabase RLS policy on app_releases. Run the updated delete-policy SQL in Supabase SQL Editor.'
+      );
+    }
+  } else if (isLiveReleasePath(normalizedPath)) {
     const { error: dbErr } = await supabase
       .from('app_releases')
       .delete()
@@ -899,15 +941,18 @@ async function uploadFileToStorageWithProgress(params: {
   onProgress: (fraction: number) => void;
 }): Promise<void> {
   const { objectPath, file, accessToken, onProgress } = params;
+  const primaryContentType = file.name.toLowerCase().endsWith('.zip')
+    ? 'application/zip'
+    : 'application/vnd.android.package-archive';
 
-  // Use TUS 6 MB Resumable Chunked Upload for files > 5 MB (required by Supabase for 50–100 MB APKs)
+  // Use TUS 6 MB Resumable Chunked Upload for files > 5 MB
   if (file.size > 5 * 1024 * 1024) {
     try {
       await uploadFileViaTusResumable({
         objectPath,
         file,
         accessToken,
-        contentType: 'application/vnd.android.package-archive',
+        contentType: primaryContentType,
         onProgress,
       });
       return;
@@ -961,7 +1006,7 @@ async function uploadFileToStorageWithProgress(params: {
 
       xhr.onerror = () => {
         reject(
-          new Error('Network error while uploading APK to Supabase Storage.')
+          new Error('Network error while uploading file to Supabase Storage.')
         );
       };
 
@@ -969,7 +1014,7 @@ async function uploadFileToStorageWithProgress(params: {
     });
 
   try {
-    await runXhrUpload('application/vnd.android.package-archive');
+    await runXhrUpload(primaryContentType);
     return;
   } catch (firstErr) {
     const errMsg = firstErr instanceof Error ? firstErr.message : '';
@@ -1006,28 +1051,35 @@ export async function publishApkRelease(
 
   if (!session?.access_token || !session.user) {
     throw new Error(
-      'You must be signed in as an admin to upload an APK release.'
+      'You must be signed in as an admin to upload a release file.'
     );
+  }
+
+  if (!isSupportedReleaseFileName(input.file.name)) {
+    throw new Error('Please select a valid .zip or .apk file.');
   }
 
   if (input.file.size > MAX_APK_FILE_SIZE_BYTES) {
     throw new Error(
-      `APK file is too large (${formatFileSize(input.file.size)}). Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
+      `File is too large (${formatFileSize(input.file.size)}). Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
     );
   }
 
   const cleanVersion = input.versionName.trim().replace(/^v/i, '');
-  const directLatestUrl = getPermanentLatestApkUrl();
+  const isZip = input.file.name.toLowerCase().endsWith('.zip');
+  const targetStoragePath = isZip
+    ? LATEST_ZIP_STORAGE_PATH
+    : LATEST_APK_STORAGE_PATH;
+  const directLatestUrl = getStoragePublicUrl(targetStoragePath);
 
-  // Upload a single copy to `releases/uchat-latest.apk` via TUS resumable chunks (saves 50% storage & time)
-  input.onProgress(2, `Uploading ${LATEST_APK_STORAGE_PATH}...`);
+  input.onProgress(2, `Uploading ${targetStoragePath}...`);
   await uploadFileToStorageWithProgress({
-    objectPath: LATEST_APK_STORAGE_PATH,
+    objectPath: targetStoragePath,
     file: input.file,
     accessToken: session.access_token,
     onProgress: (fraction) => {
       const pct = Math.round(2 + fraction * 90);
-      input.onProgress(pct, `Uploading ${LATEST_APK_STORAGE_PATH}...`);
+      input.onProgress(pct, `Uploading ${targetStoragePath}...`);
     },
   });
 
@@ -1058,8 +1110,8 @@ export async function publishApkRelease(
     build_number: input.buildNumber,
     file_size_bytes: input.file.size,
     release_notes: input.releaseNotes.trim(),
-    storage_path_latest: LATEST_APK_STORAGE_PATH,
-    storage_path_archive: LATEST_APK_STORAGE_PATH,
+    storage_path_latest: targetStoragePath,
+    storage_path_archive: targetStoragePath,
     download_url: directLatestUrl,
     archive_url: directLatestUrl,
     is_latest: true,

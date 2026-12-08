@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowUpRight, Download, Menu, X } from 'lucide-react';
 import { UChatLogo } from './UChatLogo';
 import { useLatestApkRelease } from '../hooks/useLatestApkRelease';
-import { formatFileSize } from '../lib/supabase';
+import { formatFileSize, getReleaseDownloadFileName } from '../lib/supabase';
 
 export const UCHAT_WEB_URL = 'https://web-uchat.pages.dev/';
 
@@ -25,6 +25,8 @@ const NAV_ITEMS: ReadonlyArray<{
 export function Navbar({ currentPath, onNavigate }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { release, hasActiveApk, directApkUrl } = useLatestApkRelease();
+  const downloadFileName = getReleaseDownloadFileName(directApkUrl);
+  const isZipRelease = downloadFileName.endsWith('.zip');
 
   const versionBadge = release?.version_name
     ? `v${release.version_name.replace(/^v/i, '')}`
@@ -119,13 +121,15 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
           {hasActiveApk ? (
             <a
               href={directApkUrl}
-              download="uchat-latest.apk"
+              download={downloadFileName}
               rel="noopener noreferrer"
               className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] md:inline-flex"
-              title={`Download Latest Android APK (${versionBadge}${sizeBadge})`}
+              title={`Download Latest Android ${isZipRelease ? 'ZIP' : 'APK'} (${versionBadge}${sizeBadge})`}
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Download UChat APK</span>
+              <span>
+                {isZipRelease ? 'Download UChat ZIP' : 'Download UChat APK'}
+              </span>
               <span className="font-mono text-xs font-bold tabular-nums text-[#06140C]/80">
                 {versionBadge}
               </span>
@@ -207,13 +211,14 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
               {hasActiveApk ? (
                 <a
                   href={directApkUrl}
-                  download="uchat-latest.apk"
+                  download={downloadFileName}
                   rel="noopener noreferrer"
                   className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
                   <span>
-                    Download Latest Android APK ({versionBadge}
+                    Download Latest Android {isZipRelease ? 'ZIP' : 'APK'} (
+                    {versionBadge}
                     {sizeBadge})
                   </span>
                 </a>

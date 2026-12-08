@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { Check, Copy, Download, Smartphone } from 'lucide-react';
 import { useLatestApkRelease } from '../hooks/useLatestApkRelease';
-import { formatFileSize, formatReleaseDate } from '../lib/supabase';
+import {
+  formatFileSize,
+  formatReleaseDate,
+  getReleaseDownloadFileName,
+} from '../lib/supabase';
 
 interface LatestApkDownloadButtonProps {
   variant?: 'header' | 'hero' | 'sidebar' | 'card';
@@ -15,6 +19,9 @@ export function LatestApkDownloadButton({
   const { release, hasActiveApk, loading, directApkUrl } =
     useLatestApkRelease();
   const [copied, setCopied] = useState(false);
+
+  const downloadFileName = getReleaseDownloadFileName(directApkUrl);
+  const isZipRelease = downloadFileName.endsWith('.zip');
 
   const versionLabel = release?.version_name
     ? `v${release.version_name.replace(/^v/i, '')}`
@@ -55,10 +62,10 @@ export function LatestApkDownloadButton({
     return (
       <a
         href={directApkUrl}
-        download="uchat-latest.apk"
+        download={downloadFileName}
         rel="noopener noreferrer"
         className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[#0E7A3D]/30 bg-[#E8F7EE] px-3.5 py-2 text-xs font-semibold text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D]/60 hover:bg-[#DCF3E5]"
-        title={`Download Latest Android APK (${versionLabel} · ${sizeLabel} · Updated ${updatedLabel})`}
+        title={`Download Latest Android ${isZipRelease ? 'ZIP' : 'APK'} (${versionLabel} · ${sizeLabel} · Updated ${updatedLabel})`}
       >
         <Download className="h-3.5 w-3.5 text-[#0E7A3D]" aria-hidden="true" />
         <span>Download UChat APK</span>
@@ -102,12 +109,16 @@ export function LatestApkDownloadButton({
             <>
               <a
                 href={directApkUrl}
-                download="uchat-latest.apk"
+                download={downloadFileName}
                 rel="noopener noreferrer"
                 className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Download Latest Android APK</span>
+                <span>
+                  {isZipRelease
+                    ? 'Download Android ZIP'
+                    : 'Download Latest Android APK'}
+                </span>
               </a>
               <button
                 type="button"
@@ -146,14 +157,18 @@ export function LatestApkDownloadButton({
         {hasActiveApk ? (
           <a
             href={directApkUrl}
-            download="uchat-latest.apk"
+            download={downloadFileName}
             rel="noopener noreferrer"
             className={`inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-lg bg-[#25D366] px-5 py-3 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] ${
               variant === 'card' ? 'w-full' : ''
             }`}
           >
             <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Download Latest Android APK</span>
+            <span>
+              {isZipRelease
+                ? 'Download Latest Android (ZIP)'
+                : 'Download Latest Android APK'}
+            </span>
             <span className="font-mono text-xs font-bold tabular-nums text-[#06140C]/85">
               ({versionLabel})
             </span>
@@ -187,7 +202,7 @@ export function LatestApkDownloadButton({
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Copy Direct APK Link</span>
+                <span>Copy Direct Link</span>
               </>
             )}
           </button>
@@ -207,6 +222,14 @@ export function LatestApkDownloadButton({
             <span>Size: {sizeLabel}</span>
             <span aria-hidden="true">·</span>
             <span>Updated: {updatedLabel}</span>
+            {isZipRelease && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-medium text-[#0B1A13]">
+                  Extract ZIP to install APK
+                </span>
+              </>
+            )}
           </>
         ) : (
           <span className="text-[#50685A]">
