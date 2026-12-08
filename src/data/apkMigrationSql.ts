@@ -4,7 +4,8 @@ export const APK_RELEASES_SQL_MIGRATION = `-- ==================================
 -- Table:  public.app_releases
 -- =============================================================================
 
--- 1. Admin check helper (matches profile.is_admin === true OR username_lower === 'uchat')
+-- 1. Schema-safe Admin check helper
+-- Matches profile.is_admin === true OR lower(username_lower / username) === 'uchat'
 create or replace function public.is_uchat_admin()
 returns boolean
 language plpgsql
@@ -12,26 +13,44 @@ security definer
 set search_path = public
 as $$
 declare
+  v_uid uuid := auth.uid();
   v_is_admin boolean := false;
+  v_jwt_meta jsonb;
 begin
-  if auth.uid() is null then
+  if v_uid is null then
     return false;
   end if;
 
-  select exists (
-    select 1
-    from public.profiles p
-    where p.id = auth.uid()
-      and (
-        coalesce(p.is_admin, false) = true
-        or lower(coalesce(p.username_lower, p.username, '')) = 'uchat'
+  begin
+    select exists (
+      select 1
+      from public.profiles p
+      where (
+        (to_jsonb(p)->>'id') = v_uid::text
+        or (to_jsonb(p)->>'user_id') = v_uid::text
       )
-  ) into v_is_admin;
+      and (
+        coalesce((to_jsonb(p)->>'is_admin')::boolean, false) = true
+        or lower(coalesce(to_jsonb(p)->>'username_lower', to_jsonb(p)->>'username', '')) = 'uchat'
+      )
+    ) into v_is_admin;
+  exception
+    when undefined_table then
+      v_is_admin := false;
+  end;
 
-  return coalesce(v_is_admin, false);
-exception
-  when undefined_table or undefined_column then
-    return false;
+  if coalesce(v_is_admin, false) then
+    return true;
+  end if;
+
+  v_jwt_meta := coalesce(auth.jwt()->'user_metadata', '{}'::jsonb);
+  if coalesce((v_jwt_meta->>'is_admin')::boolean, false) = true
+     or lower(coalesce(v_jwt_meta->>'username_lower', v_jwt_meta->>'username', '')) = 'uchat'
+  then
+    return true;
+  end if;
+
+  return false;
 end;
 $$;
 
@@ -77,77 +96,52 @@ alter table public.app_releases enable row level security;
 
 drop policy if exists "Public can read app_releases" on public.app_releases;
 create policy "Public can read app_releases"
-  on public.app_releases
-  for select
-  to anon, authenticated
-  using (true);
+  on public.app_releases for select to anon, authenticated using (true);
 
 drop policy if exists "Admins can insert app_releases" on public.app_releases;
 create policy "Admins can insert app_releases"
-  on public.app_releases
-  for insert
-  to authenticated
-  with check (public.is_uchat_admin());
+  on public.app_releases for insert to authenticated with check (public.is_uchat_admin());
 
 drop policy if exists "Admins can update app_releases" on public.app_releases;
 create policy "Admins can update app_releases"
-  on public.app_releases
-  for update
-  to authenticated
-  using (public.is_uchat_admin())
-  with check (public.is_uchat_admin());
+  on public.app_releases for update to authenticated
+  using (public.is_uchat_admin()) with check (public.is_uchat_admin());
 
 drop policy if exists "Admins can delete app_releases" on public.app_releases;
 create policy "Admins can delete app_releases"
-  on public.app_releases
-  for delete
-  to authenticated
-  using (public.is_uchat_admin());
+  on public.app_releases for delete to authenticated using (public.is_uchat_admin());
 
 grant select on public.app_releases to anon, authenticated;
 grant insert, update, delete on public.app_releases to authenticated;
 
--- 4. Supabase Storage Policies for uchat-media bucket under 'releases/%'
-insert into storage.buckets (id, name, public)
-values ('uchat-media', 'uchat-media', true)
-on conflict (id) do update set public = true;
+-- 4. Supabase Storage Bucket & Policies for uchat-media under 'releases/%'
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('uchat-media', 'uchat-media', true, 262144000, null)
+on conflict (id) do update
+  set public = true,
+      file_size_limit = greatest(coalesce(storage.buckets.file_size_limit, 0), 262144000),
+      allowed_mime_types = null;
 
 drop policy if exists "Public can download APK releases" on storage.objects;
 create policy "Public can download APK releases"
-  on storage.objects
-  for select
-  to anon, authenticated
-  using (
-    bucket_id = 'uchat-media'
-    and name like 'releases/%'
-  );
+  on storage.objects for select to anon, authenticated
+  using (bucket_id = 'uchat-media' and name like 'releases/%');
 
 drop policy if exists "Admins can upload APK releases" on storage.objects;
 create policy "Admins can upload APK releases"
-  on storage.objects
-  for insert
-  to authenticated
-  with check (
-    bucket_id = 'uchat-media'
-    and name like 'releases/%'
-    and public.is_uchat_admin()
-  );
+  on storage.objects for insert to authenticated
+  with check (bucket_id = 'uchat-media' and name like 'releases/%' and public.is_uchat_admin());
 
 drop policy if exists "Admins can overwrite APK releases" on storage.objects;
 create policy "Admins can overwrite APK releases"
-  on storage.objects
-  for update
-  to authenticated
-  using (
-    bucket_id = 'uchat-media'
-    and name like 'releases/%'
-    and public.is_uchat_admin()
-  )
-  with check (
-    bucket_id = 'uchat-media'
-    and name like 'releases/%'
-    and public.is_uchat_admin()
-  );
+  on storage.objects for update to authenticated
+  using (bucket_id = 'uchat-media' and name like 'releases/%' and public.is_uchat_admin())
+  with check (bucket_id = 'uchat-media' and name like 'releases/%' and public.is_uchat_admin());
+
+drop policy if exists "Admins can delete APK releases" on storage.objects;
+create policy "Admins can delete APK releases"
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'uchat-media' and name like 'releases/%' and public.is_uchat_admin());
 
 -- 5. Protect releases/% inside uchat-media from Chat Media Cleanup RPCs
 create or replace function public.protect_uchat_release_apks()
@@ -157,6 +151,7 @@ as $$
 begin
   if old.bucket_id = 'uchat-media'
      and old.name like 'releases/%'
+     and not public.is_uchat_admin()
      and coalesce(current_setting('uchat.allow_release_delete', true), 'false') <> 'true'
   then
     raise exception 'Protected UChat APK release asset (%) cannot be deleted by automated cleanup RPCs.', old.name;

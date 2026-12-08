@@ -19,6 +19,7 @@ export function LatestApkDownloadButton({
   const { release, loading, directApkUrl } = useLatestApkRelease();
   const [copied, setCopied] = useState(false);
 
+  const isExternalApkUrl = directApkUrl.startsWith('http');
   const versionLabel = release?.version_name
     ? `v${release.version_name.replace(/^v/i, '')}`
     : 'Latest';
@@ -32,10 +33,11 @@ export function LatestApkDownloadButton({
   const handleCopyDirectUrl = async (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    const urlToCopy = getPermanentLatestApkUrl();
-    const fullUrl = urlToCopy.startsWith('http')
-      ? urlToCopy
-      : `${window.location.origin}/download-apk`;
+    const storageUrl = getPermanentLatestApkUrl();
+    const fullUrl =
+      storageUrl && storageUrl.startsWith('http')
+        ? storageUrl
+        : `${window.location.origin}/download-apk`;
     try {
       await navigator.clipboard.writeText(fullUrl);
       setCopied(true);
@@ -49,14 +51,18 @@ export function LatestApkDownloadButton({
     return (
       <a
         href={directApkUrl}
-        download="uchat-latest.apk"
+        {...(isExternalApkUrl
+          ? { download: 'uchat-latest.apk', rel: 'noopener noreferrer' }
+          : {})}
         className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[#0E7A3D]/30 bg-[#E8F7EE] px-3.5 py-2 text-xs font-semibold text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D]/60 hover:bg-[#DCF3E5]"
         title={`Download Latest Android APK (${versionLabel} · ${sizeLabel} · Updated ${updatedLabel})`}
       >
         <Download className="h-3.5 w-3.5 text-[#0E7A3D]" aria-hidden="true" />
         <span>Download UChat APK</span>
         <span className="font-mono text-[11px] font-medium tabular-nums text-[#0E7A3D]">
-          {loading ? '...' : `${versionLabel}${release?.file_size_bytes ? ` · ${sizeLabel}` : ''}`}
+          {loading
+            ? '...'
+            : `${versionLabel}${release?.file_size_bytes ? ` · ${sizeLabel}` : ''}`}
         </span>
       </a>
     );
@@ -67,7 +73,10 @@ export function LatestApkDownloadButton({
       <div className="rounded-xl border border-[#17B274]/30 bg-[#E8F7EE]/85 p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 shrink-0 text-[#0E7A3D]" aria-hidden="true" />
+            <Smartphone
+              className="h-4 w-4 shrink-0 text-[#0E7A3D]"
+              aria-hidden="true"
+            />
             <span className="text-xs font-semibold text-[#0B1A13]">
               UChat Android APK
             </span>
@@ -86,7 +95,9 @@ export function LatestApkDownloadButton({
         <div className="mt-2.5 flex items-center gap-1.5">
           <a
             href={directApkUrl}
-            download="uchat-latest.apk"
+            {...(isExternalApkUrl
+              ? { download: 'uchat-latest.apk', rel: 'noopener noreferrer' }
+              : {})}
             className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -100,7 +111,10 @@ export function LatestApkDownloadButton({
             aria-label="Copy direct APK download link"
           >
             {copied ? (
-              <Check className="h-3.5 w-3.5 text-[#0E7A3D]" aria-hidden="true" />
+              <Check
+                className="h-3.5 w-3.5 text-[#0E7A3D]"
+                aria-hidden="true"
+              />
             ) : (
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             )}
@@ -115,7 +129,9 @@ export function LatestApkDownloadButton({
       <div className="flex flex-wrap items-center gap-2.5">
         <a
           href={directApkUrl}
-          download="uchat-latest.apk"
+          {...(isExternalApkUrl
+            ? { download: 'uchat-latest.apk', rel: 'noopener noreferrer' }
+            : {})}
           className={`inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-lg bg-[#25D366] px-5 py-3 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] ${
             variant === 'card' ? 'w-full' : ''
           }`}
@@ -135,7 +151,10 @@ export function LatestApkDownloadButton({
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-[#0E7A3D]" aria-hidden="true" />
+                <Check
+                  className="h-3.5 w-3.5 text-[#0E7A3D]"
+                  aria-hidden="true"
+                />
                 <span>Direct Link Copied</span>
               </>
             ) : (

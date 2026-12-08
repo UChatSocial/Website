@@ -25,9 +25,11 @@ export interface AppReleaseRecord {
 
 export interface UserProfileRecord {
   id: string;
+  user_id?: string | null;
   username?: string | null;
   username_lower?: string | null;
   display_name?: string | null;
+  full_name?: string | null;
   email?: string | null;
   is_admin?: boolean | null;
 }
@@ -57,6 +59,7 @@ export function isSupabaseConfigured(): boolean {
   return (
     Boolean(SUPABASE_URL) &&
     Boolean(SUPABASE_ANON_KEY) &&
+    SUPABASE_URL.startsWith('http') &&
     !SUPABASE_URL.includes('YOUR_PROJECT_ID') &&
     !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY')
   );
@@ -85,8 +88,8 @@ export function getSupabaseClient(): SupabaseClient | null {
  */
 export function getPermanentLatestApkUrl(customBaseUrl?: string): string {
   const base = (customBaseUrl ?? SUPABASE_URL).trim().replace(/\/+$/, '');
-  if (!base || base.includes('YOUR_PROJECT_ID')) {
-    return `/storage/v1/object/public/${UCHAT_MEDIA_BUCKET}/${LATEST_APK_STORAGE_PATH}`;
+  if (!base || !base.startsWith('http') || base.includes('YOUR_PROJECT_ID')) {
+    return '';
   }
   return `${base}/storage/v1/object/public/${UCHAT_MEDIA_BUCKET}/${LATEST_APK_STORAGE_PATH}`;
 }
@@ -95,7 +98,10 @@ export function getVersionedArchivePath(
   versionName: string,
   buildNumber: number | string
 ): string {
-  const cleanVer = versionName.trim().replace(/^v/i, '').replace(/[^a-zA-Z0-9._-]/g, '');
+  const cleanVer = versionName
+    .trim()
+    .replace(/^v/i, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '');
   const cleanBuild = String(buildNumber).trim().replace(/[^0-9]/g, '') || '1';
   return `releases/uchat-v${cleanVer}-b${cleanBuild}.apk`;
 }
@@ -107,8 +113,8 @@ export function getVersionedArchiveApkUrl(
 ): string {
   const base = (customBaseUrl ?? SUPABASE_URL).trim().replace(/\/+$/, '');
   const archivePath = getVersionedArchivePath(versionName, buildNumber);
-  if (!base || base.includes('YOUR_PROJECT_ID')) {
-    return `/storage/v1/object/public/${UCHAT_MEDIA_BUCKET}/${archivePath}`;
+  if (!base || !base.startsWith('http') || base.includes('YOUR_PROJECT_ID')) {
+    return '';
   }
   return `${base}/storage/v1/object/public/${UCHAT_MEDIA_BUCKET}/${archivePath}`;
 }
@@ -146,9 +152,14 @@ export function formatReleaseDate(isoDate: string | null | undefined): string {
   });
 }
 
-export async function fetchLatestApkRelease(): Promise<AppReleaseRecord | null> {
+export async function fetchLatestApkRelease(): Promise<{
+  release: AppReleaseRecord | null;
+  error: string | null;
+}> {
   const supabase = getSupabaseClient();
-  if (!supabase) return null;
+  if (!supabase) {
+    return { release: null, error: null };
+  }
 
   const { data, error } = await supabase
     .from('app_releases')
@@ -159,16 +170,19 @@ export async function fetchLatestApkRelease(): Promise<AppReleaseRecord | null> 
     .limit(1)
     .maybeSingle();
 
-  if (error || !data) {
-    return null;
+  if (error) {
+    return { release: null, error: error.message };
   }
 
-  return data as AppReleaseRecord;
+  return { release: (data as AppReleaseRecord | null) ?? null, error: null };
 }
 
-export async function fetchAllApkReleases(): Promise<AppReleaseRecord[]> {
+export async function fetchAllApkReleases(): Promise<{
+  releases: AppReleaseRecord[];
+  error: string | null;
+}> {
   const supabase = getSupabaseClient();
-  if (!supabase) return [];
+  if (!supabase) return { releases: [], error: null };
 
   const { data, error } = await supabase
     .from('app_releases')
@@ -177,14 +191,100 @@ export async function fetchAllApkReleases(): Promise<AppReleaseRecord[]> {
     .order('updated_at', { ascending: false })
     .limit(20);
 
-  if (error || !data) return [];
-  return data as AppReleaseRecord[];
+  if (error) {
+    return { releases: [], error: error.message };
+  }
+
+  return { releases: (data as AppReleaseRecord[]) ?? [], error: null };
 }
 
 /**
- * Uploads a single file to Supabase Storage using XMLHttpRequest with `x-upsert: true`
- * so we get real-time byte-by-byte upload progress percentage.
- * Falls back to `supabase.storage.from('uchat-media').upload(..., { upsert: true })` if needed.
+ * Fetches the authenticated user's profile row using select('*') so it never fails
+ * with HTTP 400 when optional columns (like display_name or is_admin) differ across schemas.
+ */
+export async function fetchUserProfileSafely(
+  userId: string,
+  userMetadata?: Record<string, unknown>,
+  email?: string | null
+): Promise<UserProfileRecord> {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    // Try id = userId first
+    const byId = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (!byId.error && byId.data) {
+      const row = byId.data as Record<string, unknown>;
+      return {
+        id: String(row.id ?? userId),
+        username: typeof row.username === 'string' ? row.username : null,
+        username_lower:
+          typeof row.username_lower === 'string'
+            ? row.username_lower
+            : typeof row.username === 'string'
+              ? row.username.toLowerCase()
+              : null,
+        display_name:
+          typeof row.display_name === 'string'
+            ? row.display_name
+            : typeof row.full_name === 'string'
+              ? row.full_name
+              : null,
+        email: typeof row.email === 'string' ? row.email : email ?? null,
+        is_admin: row.is_admin === true,
+      };
+    }
+
+    // Fallback: try user_id = userId
+    const byUserId = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (!byUserId.error && byUserId.data) {
+      const row = byUserId.data as Record<string, unknown>;
+      return {
+        id: String(row.id ?? userId),
+        user_id: userId,
+        username: typeof row.username === 'string' ? row.username : null,
+        username_lower:
+          typeof row.username_lower === 'string'
+            ? row.username_lower
+            : typeof row.username === 'string'
+              ? row.username.toLowerCase()
+              : null,
+        display_name:
+          typeof row.display_name === 'string' ? row.display_name : null,
+        email: typeof row.email === 'string' ? row.email : email ?? null,
+        is_admin: row.is_admin === true,
+      };
+    }
+  }
+
+  const metaUsername =
+    (typeof userMetadata?.username_lower === 'string'
+      ? userMetadata.username_lower
+      : typeof userMetadata?.username === 'string'
+        ? userMetadata.username
+        : email?.split('@')[0]) || '';
+
+  return {
+    id: userId,
+    username: metaUsername,
+    username_lower: metaUsername.toLowerCase(),
+    email: email ?? null,
+    is_admin: userMetadata?.is_admin === true,
+  };
+}
+
+/**
+ * Uploads a file to Supabase Storage using FormData via XMLHttpRequest with `x-upsert: true`
+ * (the exact wire format expected by Supabase Storage API) for accurate live upload progress %.
+ * Falls back cleanly to `supabase.storage.from('uchat-media').upload(..., { upsert: true })`.
  */
 async function uploadFileToStorageWithProgress(params: {
   objectPath: string;
@@ -195,21 +295,18 @@ async function uploadFileToStorageWithProgress(params: {
   const { objectPath, file, accessToken, onProgress } = params;
   const endpoint = `${SUPABASE_URL}/storage/v1/object/${UCHAT_MEDIA_BUCKET}/${objectPath}`;
 
-  try {
-    await new Promise<void>((resolve, reject) => {
+  const runXhrUpload = (contentType: string) =>
+    new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', endpoint, true);
       xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
       xhr.setRequestHeader('apikey', SUPABASE_ANON_KEY);
       xhr.setRequestHeader('x-upsert', 'true');
-      xhr.setRequestHeader(
-        'cache-control',
-        'public, max-age=60, must-revalidate'
-      );
-      xhr.setRequestHeader(
-        'Content-Type',
-        file.type || 'application/vnd.android.package-archive'
-      );
+
+      const formData = new FormData();
+      formData.append('cacheControl', '60');
+      const typedBlob = new Blob([file], { type: contentType });
+      formData.append('', typedBlob, file.name);
 
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && event.total > 0) {
@@ -222,24 +319,46 @@ async function uploadFileToStorageWithProgress(params: {
           onProgress(1);
           resolve();
         } else {
-          reject(
-            new Error(
-              `Storage upload failed (${xhr.status}): ${xhr.responseText || xhr.statusText}`
-            )
-          );
+          let details = xhr.responseText || xhr.statusText;
+          try {
+            const parsed = JSON.parse(xhr.responseText) as {
+              message?: string;
+              error?: string;
+            };
+            details = parsed.message || parsed.error || details;
+          } catch {
+            // keep raw details
+          }
+          reject(new Error(`Storage upload failed (${xhr.status}): ${details}`));
         }
       };
 
       xhr.onerror = () => {
-        reject(new Error('Network error while uploading APK to Supabase Storage.'));
+        reject(
+          new Error('Network error while uploading APK to Supabase Storage.')
+        );
       };
 
-      xhr.send(file);
+      xhr.send(formData);
     });
-  } catch (xhrError) {
-    // Fallback to standard supabase-js storage upload with upsert: true
+
+  try {
+    await runXhrUpload('application/vnd.android.package-archive');
+    return;
+  } catch (firstErr) {
+    // If bucket rejects android package MIME type (415), retry with application/octet-stream
+    const errMsg = firstErr instanceof Error ? firstErr.message : '';
+    if (errMsg.includes('415') || errMsg.toLowerCase().includes('mime')) {
+      try {
+        await runXhrUpload('application/octet-stream');
+        return;
+      } catch {
+        // proceed to SDK fallback
+      }
+    }
+
     const supabase = getSupabaseClient();
-    if (!supabase) throw xhrError;
+    if (!supabase) throw firstErr;
 
     const { error } = await supabase.storage
       .from(UCHAT_MEDIA_BUCKET)
@@ -250,7 +369,7 @@ async function uploadFileToStorageWithProgress(params: {
       });
 
     if (error) {
-      throw new Error(error.message);
+      throw new Error(error.message || errMsg);
     }
     onProgress(1);
   }
@@ -270,7 +389,7 @@ export async function publishApkRelease(
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error(
-      'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or SUPABASE_URL and SUPABASE_ANON_KEY).'
+      'Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY (or VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY) in Cloudflare Pages Environment Variables and redeploy.'
     );
   }
 
@@ -279,7 +398,9 @@ export async function publishApkRelease(
   } = await supabase.auth.getSession();
 
   if (!session?.access_token || !session.user) {
-    throw new Error('You must be signed in as an admin to upload an APK release.');
+    throw new Error(
+      'You must be signed in as an admin to upload an APK release.'
+    );
   }
 
   const cleanVersion = input.versionName.trim().replace(/^v/i, '');
@@ -320,13 +441,18 @@ export async function publishApkRelease(
   // Step 3: Mark previous releases as is_latest = false and insert/update public.app_releases (92% -> 100%)
   input.onProgress(94, 'Saving release metadata to public.app_releases...');
 
-  await supabase
+  const { error: resetLatestErr } = await supabase
     .from('app_releases')
     .update({ is_latest: false })
     .eq('platform', 'android')
     .eq('is_latest', true);
 
-  // Check if a row with the same version_name & build_number already exists
+  if (resetLatestErr) {
+    throw new Error(
+      `APK files uploaded, but updating public.app_releases failed: ${resetLatestErr.message}. Run the SQL migration in Supabase SQL Editor first.`
+    );
+  }
+
   const { data: existingRow } = await supabase
     .from('app_releases')
     .select('id')

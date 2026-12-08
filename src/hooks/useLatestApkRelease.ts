@@ -9,24 +9,29 @@ import {
 export interface LatestApkState {
   release: AppReleaseRecord | null;
   loading: boolean;
+  error: string | null;
   directApkUrl: string;
   configured: boolean;
   refresh: () => Promise<void>;
 }
 
 export function useLatestApkRelease(): LatestApkState {
+  const configured = isSupabaseConfigured();
   const [release, setRelease] = useState<AppReleaseRecord | null>(null);
-  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured());
+  const [loading, setLoading] = useState<boolean>(configured);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!isSupabaseConfigured()) {
       setLoading(false);
+      setError(null);
       return;
     }
     setLoading(true);
     try {
-      const latest = await fetchLatestApkRelease();
-      setRelease(latest);
+      const result = await fetchLatestApkRelease();
+      setRelease(result.release);
+      setError(result.error);
     } finally {
       setLoading(false);
     }
@@ -47,13 +52,15 @@ export function useLatestApkRelease(): LatestApkState {
     };
   }, [refresh]);
 
-  const directApkUrl = release?.download_url || getPermanentLatestApkUrl();
+  const directApkUrl =
+    release?.download_url || getPermanentLatestApkUrl() || '/download-apk';
 
   return {
     release,
     loading,
+    error,
     directApkUrl,
-    configured: isSupabaseConfigured(),
+    configured,
     refresh,
   };
 }

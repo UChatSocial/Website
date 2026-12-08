@@ -15,6 +15,7 @@ import {
 import {
   AppReleaseRecord,
   fetchAllApkReleases,
+  fetchUserProfileSafely,
   formatFileSize,
   formatReleaseDate,
   getPermanentLatestApkUrl,
@@ -62,12 +63,16 @@ export function AdminReleaseManagerPage({
 
   // Releases Table & Copy States
   const [releasesList, setReleasesList] = useState<AppReleaseRecord[]>([]);
+  const [releasesError, setReleasesError] = useState<string | null>(null);
   const [copiedDirectLink, setCopiedDirectLink] = useState(false);
   const [copiedShortLink, setCopiedShortLink] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
   const [showSqlSection, setShowSqlSection] = useState(false);
 
-  const directStorageApkUrl = getPermanentLatestApkUrl();
+  const configured = isSupabaseConfigured();
+  const directStorageApkUrl =
+    getPermanentLatestApkUrl() ||
+    '${SUPABASE_URL}/storage/v1/object/public/uchat-media/releases/uchat-latest.apk';
   const shortRedirectUrl = `${window.location.origin}/download-apk`;
   const isAdmin = isUChatAdminProfile(profile);
 
@@ -92,33 +97,19 @@ export function AdminReleaseManagerPage({
         setSessionUserId(session.user.id);
         setSessionEmail(session.user.email ?? null);
 
-        const { data: profileData } = await supabase
-          .from('profiles')
-          .select('id, username, username_lower, display_name, is_admin')
-          .eq('id', session.user.id)
-          .maybeSingle();
-
-        if (profileData) {
-          setProfile(profileData as UserProfileRecord);
-        } else {
-          // Fallback to user metadata if profile row uses username in user_metadata
-          const metaUsername =
-            (session.user.user_metadata?.username as string | undefined) ||
-            session.user.email?.split('@')[0] ||
-            '';
-          setProfile({
-            id: session.user.id,
-            username: metaUsername,
-            username_lower: metaUsername.toLowerCase(),
-            is_admin: Boolean(session.user.user_metadata?.is_admin),
-          });
-        }
+        const resolvedProfile = await fetchUserProfileSafely(
+          session.user.id,
+          session.user.user_metadata as Record<string, unknown> | undefined,
+          session.user.email
+        );
+        setProfile(resolvedProfile);
       }
 
-      const list = await fetchAllApkReleases();
-      setReleasesList(list);
-      if (list.length > 0) {
-        const latest = list[0];
+      const { releases, error } = await fetchAllApkReleases();
+      setReleasesList(releases);
+      setReleasesError(error);
+      if (releases.length > 0) {
+        const latest = releases[0];
         setBuildNumber(String((latest.build_number || 1) + 1));
       }
     } finally {
@@ -137,7 +128,7 @@ export function AdminReleaseManagerPage({
     const supabase = getSupabaseClient();
     if (!supabase) {
       setLoginError(
-        'Supabase environment variables (SUPABASE_URL & SUPABASE_ANON_KEY) are not configured.'
+        'Supabase environment variables (SUPABASE_URL & SUPABASE_ANON_KEY) are not configured in this build. Add them in Cloudflare Pages → Settings → Environment Variables and redeploy.'
       );
       return;
     }
@@ -150,46 +141,65 @@ export function AdminReleaseManagerPage({
 
     setLoginLoading(true);
     try {
-      let emailToTry = rawId;
+      const isDirectEmail = rawId.includes('@') && !rawId.startsWith('@');
+      const emailsToTry: string[] = [];
 
-      if (!rawId.includes('@') || rawId.startsWith('@')) {
+      if (isDirectEmail) {
+        emailsToTry.push(rawId);
+      } else {
         const handleClean = rawId.replace(/^@/, '').toLowerCase();
-        // Check if profiles table stores email or try standard UChat synthetic email patterns
-        const { data: lookedUp } = await supabase
+
+        // Safely look up email from profiles if the column exists and is readable
+        const lookupByLower = await supabase
           .from('profiles')
           .select('*')
-          .or(`username_lower.eq.${handleClean},username.ilike.${handleClean}`)
+          .eq('username_lower', handleClean)
           .limit(1)
           .maybeSingle();
 
-        const recordWithEmail = lookedUp as
-          | (UserProfileRecord & { email?: string })
-          | null;
-
-        if (recordWithEmail?.email) {
-          emailToTry = recordWithEmail.email;
-        } else {
-          emailToTry = `${handleClean}@uchat.app`;
+        let matchedRow = lookupByLower.data as Record<string, unknown> | null;
+        if (!matchedRow) {
+          const lookupByUsername = await supabase
+            .from('profiles')
+            .select('*')
+            .ilike('username', handleClean)
+            .limit(1)
+            .maybeSingle();
+          matchedRow = lookupByUsername.data as Record<string, unknown> | null;
         }
+
+        if (matchedRow && typeof matchedRow.email === 'string' && matchedRow.email) {
+          emailsToTry.push(matchedRow.email);
+        }
+
+        emailsToTry.push(
+          `${handleClean}@uchat.app`,
+          `${handleClean}@uchat.local`,
+          `${handleClean}@uchat.com`
+        );
       }
 
-      let { error } = await supabase.auth.signInWithPassword({
-        email: emailToTry,
-        password,
-      });
+      let lastErrorMsg = 'Invalid login credentials.';
+      let signedIn = false;
 
-      // If username login with @uchat.app failed, also try @uchat.local fallback used in some UChat setups
-      if (error && (!rawId.includes('@') || rawId.startsWith('@'))) {
-        const handleClean = rawId.replace(/^@/, '').toLowerCase();
-        const fallbackRes = await supabase.auth.signInWithPassword({
-          email: `${handleClean}@uchat.local`,
+      for (const candidateEmail of emailsToTry) {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: candidateEmail,
           password,
         });
-        error = fallbackRes.error;
+        if (!error) {
+          signedIn = true;
+          break;
+        }
+        lastErrorMsg = error.message;
       }
 
-      if (error) {
-        setLoginError(error.message);
+      if (!signedIn) {
+        setLoginError(
+          isDirectEmail
+            ? lastErrorMsg
+            : `${lastErrorMsg} If your admin account uses a Gmail or custom email in Supabase Auth, sign in using that email address directly.`
+        );
         return;
       }
 
@@ -206,6 +216,7 @@ export function AdminReleaseManagerPage({
       await supabase.auth.signOut();
     }
     setSessionUserId(null);
+    setSessionEmail(null);
     setProfile(null);
     setPublishedRelease(null);
   };
@@ -276,8 +287,9 @@ export function AdminReleaseManagerPage({
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
-      const updatedList = await fetchAllApkReleases();
-      setReleasesList(updatedList);
+      const { releases, error } = await fetchAllApkReleases();
+      setReleasesList(releases);
+      setReleasesError(error);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Failed to upload APK release.';
@@ -369,7 +381,7 @@ export function AdminReleaseManagerPage({
         </div>
       </div>
 
-      {/* Permanent Direct APK URL Banner (Always visible for quick copying) */}
+      {/* Permanent Direct APK URL Banner */}
       <div className="mt-8 rounded-2xl border border-[#17B274]/30 bg-[#E8F7EE] p-5 sm:p-6">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div className="min-w-0">
@@ -391,7 +403,7 @@ export function AdminReleaseManagerPage({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => handleCopyText(directStorageApkUrl, 'direct')}
@@ -440,7 +452,7 @@ export function AdminReleaseManagerPage({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold text-[#0B1A13]">
-                Supabase SQL Migration (`public.app_releases` &amp; Storage
+                Supabase SQL Migration (public.app_releases &amp; Storage
                 Protection)
               </h2>
               <p className="mt-1 text-xs text-[#50685A]">
@@ -476,7 +488,7 @@ export function AdminReleaseManagerPage({
       )}
 
       {/* Environment Variable Notice if Supabase is not configured */}
-      {!isSupabaseConfigured() && (
+      {!configured && (
         <div className="mt-8 flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-50 p-5 text-sm text-amber-950">
           <AlertCircle
             className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"
@@ -487,13 +499,41 @@ export function AdminReleaseManagerPage({
               Supabase environment variables not detected in this build
             </p>
             <p className="mt-1 text-xs leading-relaxed text-amber-900">
-              Add <span className="font-mono font-semibold">SUPABASE_URL</span>{' '}
-              and{' '}
+              In Cloudflare Pages → Settings → Environment Variables, add{' '}
+              <span className="font-mono font-semibold">SUPABASE_URL</span> and{' '}
               <span className="font-mono font-semibold">SUPABASE_ANON_KEY</span>{' '}
               (or <span className="font-mono">VITE_SUPABASE_URL</span> and{' '}
-              <span className="font-mono">VITE_SUPABASE_ANON_KEY</span>) in your
-              Cloudflare Pages Environment Variables so live release fetching
-              and admin APK uploads connect to your UChat Supabase project.
+              <span className="font-mono">VITE_SUPABASE_ANON_KEY</span>), then
+              redeploy so live release fetching and admin APK uploads connect to
+              your UChat Supabase project.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Database Table Missing Notice */}
+      {configured && releasesError && (
+        <div className="mt-6 flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-50 p-5 text-xs leading-relaxed text-amber-950">
+          <AlertCircle
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-semibold">
+              Could not query public.app_releases: {releasesError}
+            </p>
+            <p className="mt-1">
+              Click{' '}
+              <button
+                type="button"
+                onClick={() => setShowSqlSection(true)}
+                className="font-semibold underline"
+              >
+                View Supabase SQL Migration
+              </button>{' '}
+              above and run it in your Supabase SQL Editor to create{' '}
+              <span className="font-mono">public.app_releases</span> and storage
+              policies.
             </p>
           </div>
         </div>
@@ -536,9 +576,13 @@ export function AdminReleaseManagerPage({
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="@uchat or admin@uchat.app"
+                  placeholder="services.uchat@gmail.com or @uchat"
                   className="mt-1.5 w-full rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3.5 py-2.5 text-sm text-[#0B1A13] placeholder-[#50685A]/70 focus:border-[#0E7A3D] focus:bg-white focus:outline-none"
                 />
+                <p className="mt-1 text-[11px] text-[#50685A]">
+                  Tip: Use the exact email &amp; password from Supabase Auth (or
+                  your @username).
+                </p>
               </div>
 
               <div>
@@ -593,7 +637,7 @@ export function AdminReleaseManagerPage({
             </p>
           </div>
         ) : (
-          /* ADMIN APK RELEASE MANAGER (Shown only when profile.is_admin === true or profile.username_lower === 'uchat') */
+          /* ADMIN APK RELEASE MANAGER */
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
             {/* Left Column: APK Uploader Form */}
             <section className="rounded-2xl border border-[#0B2416]/12 bg-white p-6 sm:p-8 lg:col-span-7">
@@ -867,9 +911,13 @@ export function AdminReleaseManagerPage({
                         <a
                           href={item.archive_url || item.download_url}
                           download
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-2.5 py-1.5 text-xs font-semibold text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D] hover:text-[#0E7A3D]"
                         >
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Download
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
                           <span>APK</span>
                         </a>
                       </div>
