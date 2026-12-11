@@ -44,6 +44,7 @@ function parseRouteFromLocation(pathname: string, search: string): AppRoute {
   }
 
   const cleaned = pathname.replace(/\/+$/, '') || '/';
+  const lowerCleaned = cleaned.toLowerCase();
 
   const profileMatch = cleaned.match(/^\/(?:u|profile)\/([^/]+)$/i);
   if (profileMatch?.[1]) {
@@ -57,10 +58,12 @@ function parseRouteFromLocation(pathname: string, search: string): AppRoute {
     }
   }
 
-  if (cleaned === '/privacy') return { kind: 'privacy', path: '/privacy' };
-  if (cleaned === '/terms') return { kind: 'terms', path: '/terms' };
-  if (cleaned === '/admin') return { kind: 'admin', path: '/admin' };
-  if (cleaned === '/download-apk') {
+  if (lowerCleaned === '/privacy') return { kind: 'privacy', path: '/privacy' };
+  if (lowerCleaned === '/terms') return { kind: 'terms', path: '/terms' };
+  if (lowerCleaned === '/admin' || lowerCleaned.startsWith('/admin/')) {
+    return { kind: 'admin', path: '/admin' };
+  }
+  if (lowerCleaned === '/download-apk') {
     return { kind: 'download-apk', path: '/download-apk' };
   }
 
