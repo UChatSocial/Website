@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -6,24 +6,31 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileArchive,
   LogOut,
   ShieldCheck,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { UChatLogo } from '../components/UChatLogo';
-import { useLatestApkRelease } from '../hooks/useLatestApkRelease';
 import {
   AdminSession,
   ApkUploadProgress,
+  buildForceDownloadUrl,
+  deleteAdminApkRelease,
+  fetchAdminApkRelease,
   formatFileSize,
   formatReleaseDate,
   formatVersionTag,
   getR2MediaApiUrl,
   isCloudflareR2Url,
   isSupabaseConfigured,
+  LatestApkRelease,
   MAX_APK_FILE_SIZE_MB,
   PUBLIC_DOWNLOAD_PAGE_URL,
+  setAdminApkPublished,
   signInUChatAdmin,
   uploadAndPublishAdminApk,
 } from '../lib/supabase';
@@ -34,16 +41,15 @@ interface AdminPageProps {
 
 export function AdminPage({ onNavigate }: AdminPageProps) {
   const configured = isSupabaseConfigured();
-  const {
-    release,
-    hasActiveApk,
-    loading: loadingRelease,
-    directApkUrl,
-    refresh: refreshLatest,
-  } = useLatestApkRelease();
 
   // Admin session token is kept strictly in memory (never stored in localStorage/sessionStorage)
   const [session, setSession] = useState<AdminSession | null>(null);
+
+  // Admin release state (includes unpublished releases so admin can re-publish or delete)
+  const [adminRelease, setAdminRelease] = useState<LatestApkRelease | null>(
+    null
+  );
+  const [loadingRelease, setLoadingRelease] = useState(false);
 
   // Login form state
   const [username, setUsername] = useState('');
@@ -64,13 +70,30 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
   const [justUploadedMessage, setJustUploadedMessage] = useState<string | null>(
     null
   );
+
+  // Publish toggle + Delete states
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletingApk, setDeletingApk] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Auto-increment build number whenever the live release loads or updates
+  const loadAdminRelease = useCallback(async (token: string) => {
+    setLoadingRelease(true);
+    try {
+      const result = await fetchAdminApkRelease(token);
+      setAdminRelease(result.release);
+    } finally {
+      setLoadingRelease(false);
+    }
+  }, []);
+
+  // Auto-increment build number whenever the stored release loads or updates
   useEffect(() => {
-    const nextBuild = (release?.build_number ?? 0) + 1;
+    const nextBuild = (adminRelease?.build_number ?? 0) + 1;
     setBuildNumber(String(nextBuild));
-  }, [release?.build_number]);
+  }, [adminRelease?.build_number]);
 
   const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -81,7 +104,7 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
       const adminSession = await signInUChatAdmin(username, password);
       setSession(adminSession);
       setPassword('');
-      await refreshLatest();
+      await loadAdminRelease(adminSession.session_token);
     } catch (err) {
       setLoginError(
         err instanceof Error ? err.message : 'Admin credentials failed.'
@@ -93,10 +116,14 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
 
   const handleLogout = () => {
     setSession(null);
+    setAdminRelease(null);
     setSelectedFile(null);
     setUploadProgress(null);
     setUploadError(null);
     setJustUploadedMessage(null);
+    setActionError(null);
+    setActionSuccess(null);
+    setConfirmingDelete(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -109,6 +136,67 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
       window.setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       setCopiedLink(false);
+    }
+  };
+
+  const handleTogglePublish = async () => {
+    if (!session || !adminRelease) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setTogglingVisibility(true);
+
+    const nextPublished = !adminRelease.is_published;
+    try {
+      const updated = await setAdminApkPublished(
+        nextPublished,
+        session.session_token
+      );
+      if (updated) {
+        setAdminRelease(updated);
+      } else {
+        setAdminRelease((prev) =>
+          prev ? { ...prev, is_published: nextPublished } : prev
+        );
+      }
+      setActionSuccess(
+        nextPublished
+          ? 'APK is now Published — Download buttons are visible on the website and profile pages.'
+          : 'APK is now Unpublished — Download buttons are hidden across the website and profile pages.'
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Could not update publish status. Run the updated SQL first.'
+      );
+    } finally {
+      setTogglingVisibility(false);
+    }
+  };
+
+  const handleDeleteApk = async () => {
+    if (!session || !adminRelease) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setDeletingApk(true);
+
+    try {
+      await deleteAdminApkRelease(
+        adminRelease.storage_path,
+        session.session_token
+      );
+      setAdminRelease(null);
+      setConfirmingDelete(false);
+      setJustUploadedMessage(null);
+      setActionSuccess(
+        'APK deleted completely. Download buttons are now hidden until you upload a new APK.'
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to delete APK file.'
+      );
+    } finally {
+      setDeletingApk(false);
     }
   };
 
@@ -132,6 +220,8 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
 
     setUploadError(null);
     setJustUploadedMessage(null);
+    setActionError(null);
+    setActionSuccess(null);
 
     if (!selectedFile) {
       setUploadError('Please select a valid .apk file.');
@@ -156,7 +246,8 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
         onProgress: (progress) => setUploadProgress(progress),
       });
 
-      await refreshLatest();
+      setAdminRelease(published);
+      setConfirmingDelete(false);
       setJustUploadedMessage(
         `Published ${formatVersionTag(published.version_name)} (Build ${published.build_number}) on Cloudflare R2 — all Download UChat buttons updated.`
       );
@@ -174,7 +265,13 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
     }
   };
 
-  const liveIsR2 = Boolean(release && isCloudflareR2Url(release.download_url));
+  const directApkUrl = adminRelease
+    ? buildForceDownloadUrl(adminRelease.download_url, adminRelease.file_name)
+    : '';
+  const liveIsR2 = Boolean(
+    adminRelease && isCloudflareR2Url(adminRelease.download_url)
+  );
+  const isPublished = Boolean(adminRelease?.is_published);
 
   // Minimal Login Screen: Username + Password matching UChat UI
   if (!session) {
@@ -266,7 +363,7 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
     );
   }
 
-  // Authenticated Admin APK Release Manager (Cloudflare R2 Upload + Supabase RPC Publish)
+  // Authenticated Admin APK Release Manager (Cloudflare R2 Upload + Visibility Toggle + Delete)
   return (
     <div className="min-h-dvh bg-[#F8FAF9] text-[#0B1A13]">
       <header className="border-b border-[#0B2416]/10 bg-white">
@@ -307,87 +404,209 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
       </header>
 
       <main className="mx-auto max-w-3xl space-y-6 px-5 py-8 sm:px-8">
-        {/* Current Live Release Status */}
+        {/* Current Uploaded APK Card: Publish/Unpublish Toggle + Delete Old APK */}
         <section className="rounded-2xl border border-[#0B2416]/12 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-mono text-[11px] font-semibold text-[#0E7A3D]">
-                  Live Release
-                </p>
-                {hasActiveApk && (
-                  <span className="rounded bg-[#E8F7EE] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0E7A3D]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-[#0B1A13]">
+                Current Uploaded APK
+              </h2>
+              {adminRelease && (
+                <>
+                  <span
+                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold ${
+                      isPublished
+                        ? 'bg-[#E8F7EE] text-[#0E7A3D]'
+                        : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    {isPublished ? 'PUBLISHED' : 'UNPUBLISHED (HIDDEN)'}
+                  </span>
+                  <span className="rounded bg-[#F1F6F3] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#364D40]">
                     {liveIsR2 ? 'Cloudflare R2' : 'Hosted APK'}
                   </span>
-                )}
-              </div>
-
-              {loadingRelease ? (
-                <p className="mt-1.5 text-xs text-[#50685A]">
-                  Checking live release...
-                </p>
-              ) : hasActiveApk && release ? (
-                <>
-                  <p className="mt-1.5 font-mono text-xs tabular-nums text-[#0B1A13]">
-                    <span className="font-bold">
-                      {formatVersionTag(release.version_name)}
-                    </span>{' '}
-                    · Build {release.build_number} ·{' '}
-                    {formatFileSize(release.file_size_bytes)} · Updated{' '}
-                    {formatReleaseDate(release.updated_at)}
-                  </p>
-                  <p className="mt-1 truncate font-mono text-[11px] text-[#50685A]">
-                    {release.file_name}
-                  </p>
-                  {release.release_notes && (
-                    <p className="mt-2 text-xs text-[#364D40]">
-                      {release.release_notes}
-                    </p>
-                  )}
                 </>
-              ) : (
-                <p className="mt-1.5 text-xs text-[#50685A]">
-                  No APK published yet — Download button is hidden on profile
-                  pages.
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleCopyDownloadLink()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3 py-1.5 text-xs font-semibold text-[#0B1A13] transition-colors hover:border-[#0E7A3D]"
-              >
-                {copiedLink ? (
-                  <>
-                    <Check
-                      className="h-3.5 w-3.5 text-[#0E7A3D]"
-                      aria-hidden="true"
-                    />
-                    <span>Copied Link</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Copy Direct APK Link</span>
-                  </>
-                )}
-              </button>
-
-              {hasActiveApk && release && (
-                <a
-                  href={directApkUrl}
-                  download={release.file_name}
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#25D366] px-3.5 py-1.5 text-xs font-semibold text-[#06140C] transition-colors hover:bg-[#20BD5A]"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Test Download</span>
-                </a>
               )}
             </div>
           </div>
+
+          {loadingRelease ? (
+            <p className="mt-3 text-xs text-[#50685A]">
+              Checking uploaded APK...
+            </p>
+          ) : adminRelease ? (
+            <div className="mt-4 space-y-4">
+              {/* Release Metadata Box */}
+              <div className="rounded-xl border border-[#0B2416]/10 bg-[#F8FAF9] p-4">
+                <p className="font-mono text-xs tabular-nums text-[#0B1A13]">
+                  <span className="font-bold">
+                    {formatVersionTag(adminRelease.version_name)}
+                  </span>{' '}
+                  · Build {adminRelease.build_number} ·{' '}
+                  {formatFileSize(adminRelease.file_size_bytes)} · Updated{' '}
+                  {formatReleaseDate(adminRelease.updated_at)}
+                </p>
+                <p className="mt-1 truncate font-mono text-[11px] text-[#50685A]">
+                  {adminRelease.file_name} ({adminRelease.storage_path})
+                </p>
+                {adminRelease.release_notes && (
+                  <p className="mt-2 text-xs text-[#364D40]">
+                    {adminRelease.release_notes}
+                  </p>
+                )}
+              </div>
+
+              {/* Publish / Unpublish Visibility Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#0B2416]/10 bg-white px-4 py-3.5">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      isPublished
+                        ? 'bg-[#E8F7EE] text-[#0E7A3D]'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {isPublished ? (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#0B1A13]">
+                      {isPublished
+                        ? 'APK Visible (Published)'
+                        : 'APK Hidden (Unpublished)'}
+                    </p>
+                    <p className="text-[11px] text-[#50685A]">
+                      {isPublished
+                        ? 'Download UChat buttons are visible on the website and profile pages.'
+                        : 'Download UChat buttons are hidden from all visitors.'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isPublished}
+                  disabled={togglingVisibility || deletingApk}
+                  onClick={() => void handleTogglePublish()}
+                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${
+                    isPublished ? 'bg-[#25D366]' : 'bg-[#CBD5CF]'
+                  }`}
+                >
+                  <span className="sr-only">
+                    {isPublished ? 'Unpublish APK' : 'Publish APK'}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                      isPublished ? 'translate-x-5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Action Buttons: Copy Link, Test Download, Delete APK */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyDownloadLink()}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3 py-1.5 text-xs font-semibold text-[#0B1A13] transition-colors hover:border-[#0E7A3D]"
+                  >
+                    {copiedLink ? (
+                      <>
+                        <Check
+                          className="h-3.5 w-3.5 text-[#0E7A3D]"
+                          aria-hidden="true"
+                        />
+                        <span>Copied Link</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Copy Direct APK Link</span>
+                      </>
+                    )}
+                  </button>
+
+                  {directApkUrl && (
+                    <a
+                      href={directApkUrl}
+                      download={adminRelease.file_name}
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#25D366] px-3.5 py-1.5 text-xs font-semibold text-[#06140C] transition-colors hover:bg-[#20BD5A]"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Test Download</span>
+                    </a>
+                  )}
+                </div>
+
+                {/* Delete Old / Current APK File with Inline Confirmation */}
+                {!confirmingDelete ? (
+                  <button
+                    type="button"
+                    disabled={deletingApk || togglingVisibility}
+                    onClick={() => setConfirmingDelete(true)}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Delete APK File</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={deletingApk}
+                      onClick={() => void handleDeleteApk()}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {deletingApk ? 'Deleting...' : 'Confirm Delete'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingApk}
+                      onClick={() => setConfirmingDelete(false)}
+                      className="inline-flex min-h-[38px] items-center rounded-lg border border-[#0B2416]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#364D40] hover:text-[#0B1A13]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <p className="mt-3 text-xs text-[#50685A]">
+              No APK file uploaded right now — Download buttons are hidden on
+              profile pages and disabled on the homepage.
+            </p>
+          )}
+
+          {actionError && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{actionError}</span>
+            </div>
+          )}
+
+          {actionSuccess && (
+            <div
+              role="status"
+              className="mt-4 flex items-start gap-2 rounded-lg border border-[#0E7A3D]/30 bg-[#E8F7EE] px-3 py-2.5 text-xs text-[#0B1A13]"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#0E7A3D]" />
+              <span>{actionSuccess}</span>
+            </div>
+          )}
         </section>
 
         {/* Upload New Android APK to Cloudflare R2 */}
@@ -400,8 +619,8 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
             <span className="font-mono text-[#0B1A13]">
               {getR2MediaApiUrl()}/upload/releases/uchat-latest.apk
             </span>{' '}
-            and publishes metadata via Supabase RPC (max {MAX_APK_FILE_SIZE_MB}{' '}
-            MB).
+            and replaces any previous APK (max {MAX_APK_FILE_SIZE_MB} MB on
+            Worker Free plan).
           </p>
 
           <form onSubmit={handleUpload} className="mt-5 space-y-4">
@@ -462,7 +681,7 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
                   disabled={uploading}
                   value={versionName}
                   onChange={(event) => setVersionName(event.target.value)}
-                  placeholder="1.15"
+                  placeholder="3.8"
                   className="mt-1 w-full rounded-lg border border-[#0B2416]/15 px-3.5 py-2 font-mono text-sm outline-none focus:border-[#0E7A3D]"
                 />
               </div>

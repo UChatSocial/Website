@@ -24,7 +24,11 @@ function safeDecodeSegment(raw: string): string {
   }
 }
 
-function parseRouteFromLocation(pathname: string, search: string): AppRoute {
+function parseRouteFromLocation(
+  pathname: string,
+  search: string,
+  hash = ''
+): AppRoute {
   const params = new URLSearchParams(search);
 
   const queryUsername = params.get('u')?.trim();
@@ -41,6 +45,15 @@ function parseRouteFromLocation(pathname: string, search: string): AppRoute {
 
   if (params.get('download')?.toLowerCase() === 'apk') {
     return { kind: 'download-apk', path: '/download-apk' };
+  }
+
+  const normalizedHash = hash.trim().toLowerCase();
+  if (
+    params.get('admin') === '1' ||
+    normalizedHash === '#/admin' ||
+    normalizedHash === '#admin'
+  ) {
+    return { kind: 'admin', path: '/admin' };
   }
 
   const cleaned = pathname.replace(/\/+$/, '') || '/';
@@ -81,21 +94,26 @@ const STATIC_ROUTE_TITLES: Record<
   home: 'UChat — Private Real-Time Messaging for Android & Desktop',
   privacy: 'Privacy Policy — UChat',
   terms: 'Terms & Conditions — UChat',
-  admin: 'UChat',
+  admin: 'UChat Admin',
   'download-apk': 'Downloading UChat Android APK — UChat',
 };
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>(() =>
-    parseRouteFromLocation(window.location.pathname, window.location.search)
+    parseRouteFromLocation(
+      window.location.pathname,
+      window.location.search,
+      window.location.hash
+    )
   );
 
-  // Sync browser back/forward navigation
+  // Sync browser back/forward, hash changes, and mobile bfcache restores
   useEffect(() => {
-    const handlePopState = () => {
+    const syncFromWindow = () => {
       const nextRoute = parseRouteFromLocation(
         window.location.pathname,
-        window.location.search
+        window.location.search,
+        window.location.hash
       );
       setRoute(nextRoute);
       if (!window.location.hash) {
@@ -103,8 +121,14 @@ export default function App() {
       }
     };
 
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    window.addEventListener('popstate', syncFromWindow);
+    window.addEventListener('hashchange', syncFromWindow);
+    window.addEventListener('pageshow', syncFromWindow);
+    return () => {
+      window.removeEventListener('popstate', syncFromWindow);
+      window.removeEventListener('hashchange', syncFromWindow);
+      window.removeEventListener('pageshow', syncFromWindow);
+    };
   }, []);
 
   // Sync page title (non-profile routes) and canonical URL on route changes

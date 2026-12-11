@@ -37,6 +37,7 @@ export interface LatestApkRelease {
   storage_path: string;
   release_notes: string | null;
   updated_at: string | null;
+  is_published: boolean;
 }
 
 export interface AdminSession {
@@ -370,29 +371,17 @@ export async function fetchPublicProfilePreview(username: string): Promise<{
 // 2. Public Latest APK Release RPC (`uchat_get_latest_apk_release`)
 // =============================================================================
 
-export async function fetchLatestApkRelease(): Promise<{
-  release: LatestApkRelease | null;
-  error: string | null;
-}> {
-  const { data, error } = await callSupabaseRpc<Record<string, unknown>>(
-    'uchat_get_latest_apk_release',
-    {}
-  );
-
-  if (error) {
-    return { release: null, error };
-  }
-
-  if (!data) {
-    return { release: null, error: null };
-  }
+function normalizeReleaseRow(
+  data: Record<string, unknown> | null
+): LatestApkRelease | null {
+  if (!data) return null;
 
   const rawDownloadUrl =
     typeof data.download_url === 'string' ? data.download_url.trim() : '';
   const safeDownloadUrl = getSafeHttpUrl(rawDownloadUrl);
 
   if (!safeDownloadUrl) {
-    return { release: null, error: null };
+    return null;
   }
 
   const versionName =
@@ -413,24 +402,43 @@ export async function fetchLatestApkRelease(): Promise<{
       : Number(data.file_size_bytes ?? 0) || 0;
 
   return {
-    release: {
-      version_name: versionName,
-      build_number: buildNumber,
-      file_name: fileName,
-      file_size_bytes: fileSizeBytes,
-      download_url: safeDownloadUrl,
-      storage_path:
-        typeof data.storage_path === 'string' && data.storage_path.trim()
-          ? data.storage_path.trim()
-          : LATEST_APK_STORAGE_PATH,
-      release_notes:
-        typeof data.release_notes === 'string' && data.release_notes.trim()
-          ? data.release_notes.trim()
-          : null,
-      updated_at: typeof data.updated_at === 'string' ? data.updated_at : null,
-    },
-    error: null,
+    version_name: versionName,
+    build_number: buildNumber,
+    file_name: fileName,
+    file_size_bytes: fileSizeBytes,
+    download_url: safeDownloadUrl,
+    storage_path:
+      typeof data.storage_path === 'string' && data.storage_path.trim()
+        ? data.storage_path.trim()
+        : LATEST_APK_STORAGE_PATH,
+    release_notes:
+      typeof data.release_notes === 'string' && data.release_notes.trim()
+        ? data.release_notes.trim()
+        : null,
+    updated_at: typeof data.updated_at === 'string' ? data.updated_at : null,
+    is_published: data.is_published !== false,
   };
+}
+
+export async function fetchLatestApkRelease(): Promise<{
+  release: LatestApkRelease | null;
+  error: string | null;
+}> {
+  const { data, error } = await callSupabaseRpc<Record<string, unknown>>(
+    'uchat_get_latest_apk_release',
+    {}
+  );
+
+  if (error) {
+    return { release: null, error };
+  }
+
+  const normalized = normalizeReleaseRow(data);
+  if (!normalized || normalized.is_published === false) {
+    return { release: null, error: null };
+  }
+
+  return { release: normalized, error: null };
 }
 
 // =============================================================================
@@ -727,6 +735,13 @@ export async function uploadAndPublishAdminApk(
     throw new Error(`Release publish failed: ${publishErr}`);
   }
 
+  // Ensure newly uploaded APK is marked published if the visibility RPC is deployed
+  await callSupabaseRpc<unknown>(
+    'uchat_admin_set_apk_published',
+    { p_is_published: true },
+    input.sessionToken
+  ).catch(() => null);
+
   input.onProgress({
     percent: 100,
     loadedBytes: input.file.size,
@@ -737,7 +752,7 @@ export async function uploadAndPublishAdminApk(
   // Immediately refresh all Download UChat buttons across the site
   window.dispatchEvent(new CustomEvent('uchat-apk-release-updated'));
 
-  const refreshed = await fetchLatestApkRelease();
+  const refreshed = await fetchAdminApkRelease(input.sessionToken);
   if (refreshed.release) {
     return refreshed.release;
   }
@@ -751,5 +766,119 @@ export async function uploadAndPublishAdminApk(
     storage_path: LATEST_APK_STORAGE_PATH,
     release_notes: input.releaseNotes.trim() || null,
     updated_at: new Date().toISOString(),
+    is_published: true,
   };
+}
+
+// =============================================================================
+// 4. Admin Release Visibility (Publish / Unpublish) & Delete APK Helpers
+// =============================================================================
+
+export async function fetchAdminApkRelease(sessionToken: string): Promise<{
+  release: LatestApkRelease | null;
+  error: string | null;
+}> {
+  if (!sessionToken) {
+    return fetchLatestApkRelease();
+  }
+
+  const { data, error } = await callSupabaseRpc<Record<string, unknown>>(
+    'uchat_admin_get_apk_release',
+    {},
+    sessionToken
+  );
+
+  if (error) {
+    // Graceful fallback if the new admin SQL RPC hasn't been executed yet
+    if (error.toLowerCase().includes('could not find the function')) {
+      return fetchLatestApkRelease();
+    }
+    return { release: null, error };
+  }
+
+  return { release: normalizeReleaseRow(data), error: null };
+}
+
+export async function setAdminApkPublished(
+  isPublished: boolean,
+  sessionToken: string
+): Promise<LatestApkRelease | null> {
+  if (!sessionToken) {
+    throw new Error('Admin session expired. Please sign in again.');
+  }
+
+  const { data, error } = await callSupabaseRpc<Record<string, unknown>>(
+    'uchat_admin_set_apk_published',
+    { p_is_published: isPublished },
+    sessionToken
+  );
+
+  if (error) {
+    throw new Error(error);
+  }
+
+  window.dispatchEvent(new CustomEvent('uchat-apk-release-updated'));
+  return normalizeReleaseRow(data);
+}
+
+async function tryDeleteApkFromR2(
+  storagePath: string,
+  sessionToken: string
+): Promise<void> {
+  const cleanPath =
+    (storagePath || LATEST_APK_STORAGE_PATH).replace(/^\/+/, '') ||
+    LATEST_APK_STORAGE_PATH;
+  const mediaApiUrl = getR2MediaApiUrl();
+  const safeToken = sanitizeAsciiHeaderValue(sessionToken, '');
+  if (!safeToken) return;
+
+  const candidateUrls = [
+    `${mediaApiUrl}/object/${cleanPath}`,
+    `${mediaApiUrl}/delete/${cleanPath}`,
+    `${mediaApiUrl}/upload/${cleanPath}`,
+  ];
+
+  for (const url of candidateUrls) {
+    try {
+      const res = await fetch(url, {
+        method: 'DELETE',
+        headers: {
+          'x-uchat-token': safeToken,
+        },
+      });
+      if (res.ok) {
+        return;
+      }
+      if (res.status !== 404 && res.status !== 405) {
+        return;
+      }
+    } catch {
+      return;
+    }
+  }
+}
+
+export async function deleteAdminApkRelease(
+  storagePath: string,
+  sessionToken: string
+): Promise<void> {
+  if (!sessionToken) {
+    throw new Error('Admin session expired. Please sign in again.');
+  }
+
+  // 1. Delete APK binary from Cloudflare R2 (best-effort across supported Worker DELETE routes)
+  await tryDeleteApkFromR2(storagePath, sessionToken);
+
+  // 2. Delete release record from Supabase Postgres via authenticated admin RPC
+  const { error } = await callSupabaseRpc<unknown>(
+    'uchat_admin_delete_apk_release',
+    {},
+    sessionToken
+  );
+
+  if (error) {
+    throw new Error(`Delete failed: ${error}`);
+  }
+
+  window.dispatchEvent(new CustomEvent('uchat-apk-release-updated'));
 }
