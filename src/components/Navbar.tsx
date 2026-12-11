@@ -206,13 +206,6 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
             >
               Terms &amp; Conditions
             </a>
-            <a
-              href="/admin-apk"
-              onClick={(event) => handleRouteClick(event, '/admin-apk')}
-              className="flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium text-[#50685A] transition-colors duration-150 hover:bg-[#EBF2EE] hover:text-[#0B1A13]"
-            >
-              Admin APK Upload
-            </a>
             <div className="mt-3 flex flex-col gap-2">
               {hasActiveApk ? (
                 <a

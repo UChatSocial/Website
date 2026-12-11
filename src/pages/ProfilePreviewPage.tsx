@@ -82,12 +82,16 @@ export function ProfilePreviewPage({
     };
   }, [username]);
 
+  const showDownloadButton = !loadingRelease && hasActiveApk && Boolean(release);
+  const isZipRelease = Boolean(
+    release?.file_name?.toLowerCase().endsWith('.zip')
+  );
   const versionTag = formatVersionTag(release?.version_name);
   const apkMetaLine =
-    hasActiveApk && release
+    showDownloadButton && release
       ? `${versionTag} • Build ${release.build_number} • ${formatFileSize(
           release.file_size_bytes
-        )} • Android APK`
+        )} • ${isZipRelease ? 'Android ZIP' : 'Android APK'}`
       : null;
 
   const isVerified = Boolean(
@@ -100,7 +104,10 @@ export function ProfilePreviewPage({
     : '';
 
   const initialLetter = profile
-    ? (profile.display_name || profile.username || 'U').trim().charAt(0).toUpperCase()
+    ? (profile.display_name || profile.username || 'U')
+        .trim()
+        .charAt(0)
+        .toUpperCase()
     : 'U';
 
   return (
@@ -214,49 +221,38 @@ export function ProfilePreviewPage({
               {/* Divider */}
               <div className="my-6 h-px w-full bg-white/10" />
 
-              {/* 6 & 7. Primary Download UChat + Secondary Open in UChat App */}
+              {/* Action Buttons: Show Download UChat ONLY if an APK/ZIP is uploaded & available */}
               <div className="flex w-full flex-col gap-3">
-                {hasActiveApk ? (
-                  <a
-                    href={directApkUrl}
-                    download={release?.file_name || 'uchat-latest.apk'}
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#25D366] px-5 py-3 text-sm font-bold text-[#04140B] shadow-[0_10px_28px_rgba(37,211,102,0.28)] transition-all duration-150 hover:bg-[#20BD5A] active:scale-[0.99]"
-                  >
-                    <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>Download UChat</span>
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex min-h-[48px] w-full cursor-not-allowed items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#163624] px-5 py-3 text-sm font-semibold text-[#7A9E89]"
-                  >
-                    <Download
-                      className="h-4 w-4 shrink-0 opacity-60"
-                      aria-hidden="true"
-                    />
-                    <span>Download UChat</span>
-                  </button>
-                )}
+                {showDownloadButton && release && (
+                  <>
+                    <a
+                      href={directApkUrl}
+                      download={release.file_name}
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#25D366] px-5 py-3 text-sm font-bold text-[#04140B] shadow-[0_10px_28px_rgba(37,211,102,0.28)] transition-all duration-150 hover:bg-[#20BD5A] active:scale-[0.99]"
+                    >
+                      <Download
+                        className="h-4 w-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Download UChat</span>
+                    </a>
 
-                {loadingRelease ? (
-                  <p className="font-mono text-[11px] tabular-nums text-[#7FA890]">
-                    Checking latest Android APK...
-                  </p>
-                ) : apkMetaLine ? (
-                  <p className="font-mono text-[11px] tabular-nums text-[#8FB99F]">
-                    {apkMetaLine}
-                  </p>
-                ) : (
-                  <p className="text-xs text-[#8FB99F]">
-                    Latest Android APK will appear here once uploaded by admin.
-                  </p>
+                    {apkMetaLine && (
+                      <p className="font-mono text-[11px] tabular-nums text-[#8FB99F]">
+                        {apkMetaLine}
+                      </p>
+                    )}
+                  </>
                 )}
 
                 <a
                   href={deepLinkUrl}
-                  className="mt-1 inline-flex min-h-[46px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#25D366]/30 bg-[#071A10] px-5 py-2.5 text-sm font-semibold text-[#E8F8EE] transition-colors duration-150 hover:border-[#25D366]/65 hover:bg-[#0D2A1B]"
+                  className={`inline-flex min-h-[46px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-semibold transition-colors duration-150 ${
+                    showDownloadButton
+                      ? 'mt-1 border border-[#25D366]/30 bg-[#071A10] text-[#E8F8EE] hover:border-[#25D366]/65 hover:bg-[#0D2A1B]'
+                      : 'bg-[#25D366] font-bold text-[#04140B] shadow-[0_10px_28px_rgba(37,211,102,0.24)] hover:bg-[#20BD5A]'
+                  }`}
                 >
                   <span>Open in UChat App</span>
                   <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -264,7 +260,7 @@ export function ProfilePreviewPage({
               </div>
             </div>
           ) : (
-            /* 8. Friendly Profile Not Found Fallback (still shows working Download UChat button) */
+            /* Profile Not Found Fallback (shows Download UChat ONLY if APK is available) */
             <div className="flex flex-col items-center text-center">
               <div className="flex h-24 w-24 items-center justify-center rounded-full border border-white/10 bg-[#071A10] text-[#7FA890]">
                 <UserX className="h-10 w-10" aria-hidden="true" />
@@ -284,42 +280,27 @@ export function ProfilePreviewPage({
               <div className="my-6 h-px w-full bg-white/10" />
 
               <div className="flex w-full flex-col gap-3">
-                {hasActiveApk ? (
-                  <a
-                    href={directApkUrl}
-                    download={release?.file_name || 'uchat-latest.apk'}
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#25D366] px-5 py-3 text-sm font-bold text-[#04140B] shadow-[0_10px_28px_rgba(37,211,102,0.28)] transition-all duration-150 hover:bg-[#20BD5A] active:scale-[0.99]"
-                  >
-                    <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>Download UChat</span>
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex min-h-[48px] w-full cursor-not-allowed items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#163624] px-5 py-3 text-sm font-semibold text-[#7A9E89]"
-                  >
-                    <Download
-                      className="h-4 w-4 shrink-0 opacity-60"
-                      aria-hidden="true"
-                    />
-                    <span>Download UChat</span>
-                  </button>
-                )}
+                {showDownloadButton && release && (
+                  <>
+                    <a
+                      href={directApkUrl}
+                      download={release.file_name}
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#25D366] px-5 py-3 text-sm font-bold text-[#04140B] shadow-[0_10px_28px_rgba(37,211,102,0.28)] transition-all duration-150 hover:bg-[#20BD5A] active:scale-[0.99]"
+                    >
+                      <Download
+                        className="h-4 w-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Download UChat</span>
+                    </a>
 
-                {loadingRelease ? (
-                  <p className="font-mono text-[11px] tabular-nums text-[#7FA890]">
-                    Checking latest Android APK...
-                  </p>
-                ) : apkMetaLine ? (
-                  <p className="font-mono text-[11px] tabular-nums text-[#8FB99F]">
-                    {apkMetaLine}
-                  </p>
-                ) : (
-                  <p className="text-xs text-[#8FB99F]">
-                    Latest Android APK will appear here once uploaded by admin.
-                  </p>
+                    {apkMetaLine && (
+                      <p className="font-mono text-[11px] tabular-nums text-[#8FB99F]">
+                        {apkMetaLine}
+                      </p>
+                    )}
+                  </>
                 )}
 
                 <button

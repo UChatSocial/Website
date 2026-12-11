@@ -12,7 +12,7 @@ type AppRoute =
   | { kind: 'home'; path: '/' }
   | { kind: 'privacy'; path: '/privacy' }
   | { kind: 'terms'; path: '/terms' }
-  | { kind: 'admin-apk'; path: '/admin-apk' }
+  | { kind: 'admin'; path: '/admin' }
   | { kind: 'download-apk'; path: '/download-apk' }
   | { kind: 'profile'; path: string; username: string };
 
@@ -59,9 +59,7 @@ function parseRouteFromLocation(pathname: string, search: string): AppRoute {
 
   if (cleaned === '/privacy') return { kind: 'privacy', path: '/privacy' };
   if (cleaned === '/terms') return { kind: 'terms', path: '/terms' };
-  if (cleaned === '/admin-apk' || cleaned === '/admin') {
-    return { kind: 'admin-apk', path: '/admin-apk' };
-  }
+  if (cleaned === '/admin') return { kind: 'admin', path: '/admin' };
   if (cleaned === '/download-apk') {
     return { kind: 'download-apk', path: '/download-apk' };
   }
@@ -76,7 +74,7 @@ const STATIC_ROUTE_TITLES: Record<
   home: 'UChat — Private Real-Time Messaging for Android & Desktop',
   privacy: 'Privacy Policy — UChat',
   terms: 'Terms & Conditions — UChat',
-  'admin-apk': 'Admin APK Release Manager — UChat',
+  admin: 'UChat',
   'download-apk': 'Downloading UChat Android APK — UChat',
 };
 
@@ -174,7 +172,7 @@ export default function App() {
     );
   }
 
-  if (route.kind === 'admin-apk') {
+  if (route.kind === 'admin') {
     return <AdminReleaseManagerPage onNavigate={navigate} />;
   }
 
@@ -190,7 +188,7 @@ export default function App() {
         {route.kind === 'download-apk' && (
           <DownloadApkRedirectPage onNavigate={navigate} />
         )}
-        {route.kind === 'home' && <HomePage onNavigate={navigate} />}
+        {route.kind === 'home' && <HomePage />}
       </main>
 
       <Footer onNavigate={navigate} />

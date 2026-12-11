@@ -79,15 +79,6 @@ export function Footer({ onNavigate }: FooterProps) {
                     </span>
                   )}
                 </li>
-                <li>
-                  <a
-                    href="/admin-apk"
-                    onClick={(event) => handleLink(event, '/admin-apk')}
-                    className="transition-colors duration-150 hover:text-[#0B1A13]"
-                  >
-                    Admin APK Upload
-                  </a>
-                </li>
               </ul>
             </div>
 
