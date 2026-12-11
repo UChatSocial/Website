@@ -384,11 +384,30 @@ export async function fetchLatestApkRelease(): Promise<{
 // =============================================================================
 
 async function sha256Hex(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const bytes = new TextEncoder().encode(value);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Fallback hash for non-HTTPS local contexts where crypto.subtle is unavailable
+  let h1 = 0xdeadbeef ^ value.length;
+  let h2 = 0x41c6ce57 ^ value.length;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 =
+    Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
+    Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 =
+    Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
+    Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0)
+    .toString(16)
+    .padStart(8, '0')}`;
 }
 
 function getOrCreateDeviceToken(createIfMissing: boolean): string {
@@ -417,7 +436,8 @@ export async function checkAdminDeviceAccess(): Promise<{
 }> {
   const client = getSupabaseClient();
   if (!client) {
-    return { allowed: false, isRegistered: false };
+    // Do not falsely show 404 when backend env vars are not configured locally
+    return { allowed: true, isRegistered: false };
   }
 
   const token = getOrCreateDeviceToken(false);
@@ -458,6 +478,29 @@ async function registerCurrentAdminDevice(): Promise<boolean> {
   }
 
   return (data as { allowed?: boolean }).allowed === true;
+}
+
+export async function resetAdminDeviceLock(): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase backend is not configured.');
+  }
+
+  const { data, error } = await client.rpc('reset_admin_device_lock');
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (data && typeof data === 'object' && (data as { ok?: boolean }).ok === false) {
+    throw new Error(
+      (data as { error?: string }).error || 'Failed to reset device lock.'
+    );
+  }
+
+  try {
+    window.localStorage.removeItem(DEVICE_TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export async function checkCurrentAdminSession(): Promise<{
@@ -520,6 +563,16 @@ export async function signInAdminWithUsername(
       candidateEmails = emailsData
         .map((e) => String(e || '').trim().toLowerCase())
         .filter(Boolean);
+    }
+
+    if (candidateEmails.length === 0) {
+      const { data: singleEmail } = await client.rpc(
+        'resolve_uchat_admin_email',
+        { p_identifier: identifier }
+      );
+      if (typeof singleEmail === 'string' && singleEmail.trim()) {
+        candidateEmails = [singleEmail.trim().toLowerCase()];
+      }
     }
   }
 

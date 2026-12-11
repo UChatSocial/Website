@@ -242,8 +242,25 @@ begin
 end;
 $$;
 
+create or replace function public.reset_admin_device_lock()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_uchat_admin() then
+    return jsonb_build_object('ok', false, 'error', 'Not an admin account');
+  end if;
+
+  delete from public.admin_device_lock;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
 grant execute on function public.check_admin_device_access(text) to anon, authenticated;
 grant execute on function public.register_admin_device(text, text) to authenticated;
+grant execute on function public.reset_admin_device_lock() to authenticated;
 
 -- 4. Create public.app_releases table
 create table if not exists public.app_releases (

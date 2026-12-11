@@ -4,7 +4,7 @@ import { Footer } from './components/Footer';
 import { HomePage } from './pages/HomePage';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { TermsPage } from './pages/TermsPage';
-import { AdminReleaseManagerPage } from './pages/AdminReleaseManagerPage';
+import { AdminPage } from './pages/AdminPage';
 import { DownloadApkRedirectPage } from './pages/DownloadApkRedirectPage';
 import { ProfilePreviewPage } from './pages/ProfilePreviewPage';
 
@@ -173,7 +173,7 @@ export default function App() {
   }
 
   if (route.kind === 'admin') {
-    return <AdminReleaseManagerPage onNavigate={navigate} />;
+    return <AdminPage onNavigate={navigate} />;
   }
 
   return (
