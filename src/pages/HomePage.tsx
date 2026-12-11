@@ -1,11 +1,15 @@
-import { ArrowUpRight, Globe, Smartphone } from 'lucide-react';
+import { ArrowUpRight, Globe, ShieldCheck, Smartphone } from 'lucide-react';
 import { TopPosterBanner } from '../components/TopPosterBanner';
 import { HeroMockup } from '../components/HeroMockup';
 import { PairingPreview } from '../components/PairingPreview';
 import { UCHAT_WEB_URL } from '../components/Navbar';
 import { LatestApkDownloadButton } from '../components/LatestApkDownloadButton';
 
-export function HomePage() {
+interface HomePageProps {
+  onNavigate?: (path: string, hash?: string) => void;
+}
+
+export function HomePage({ onNavigate }: HomePageProps) {
   return (
     <>
       {/* Edge-to-Edge Top Poster Banner */}
@@ -400,8 +404,24 @@ export function HomePage() {
                 </dl>
               </div>
 
-              <div className="mt-8 border-t border-[#0B2416]/8 pt-5">
+              <div className="mt-8 space-y-3 border-t border-[#0B2416]/8 pt-5">
                 <LatestApkDownloadButton variant="card" showCopyLink />
+
+                <div className="pt-1">
+                  <a
+                    href="/admin-apk"
+                    onClick={(event) => {
+                      if (onNavigate) {
+                        event.preventDefault();
+                        onNavigate('/admin-apk');
+                      }
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#0B2416]/12 bg-[#F8FAF9] px-3 py-1.5 text-xs font-medium text-[#364D40] transition-colors duration-150 hover:border-[#0E7A3D]/45 hover:text-[#0E7A3D]"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Admin APK Upload</span>
+                  </a>
+                </div>
               </div>
             </div>
 

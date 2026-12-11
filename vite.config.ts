@@ -20,6 +20,7 @@ export default defineConfig(({mode}) => {
     '';
 
   return {
+    base: '/',
     define: {
       __UCHAT_SUPABASE_URL__: JSON.stringify(supabaseUrl),
       __UCHAT_SUPABASE_ANON_KEY__: JSON.stringify(supabaseAnonKey),

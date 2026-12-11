@@ -373,25 +373,7 @@ create policy "Admins can delete APK releases"
     and public.is_uchat_admin()
   );
 
--- 7. Protect releases/% inside uchat-media from Chat Media Cleanup RPCs
-create or replace function public.protect_uchat_release_apks()
-returns trigger
-language plpgsql
-as $$
-begin
-  if old.bucket_id = 'uchat-media'
-     and old.name like 'releases/%'
-     and not public.is_uchat_admin()
-     and coalesce(current_setting('uchat.allow_release_delete', true), 'false') <> 'true'
-  then
-    raise exception 'Protected UChat APK release asset (%) cannot be deleted by automated cleanup RPCs.', old.name;
-  end if;
-  return old;
-end;
-$$;
-
+-- 7. Remove legacy BEFORE DELETE trigger on storage.objects (causes P0001 when Supabase Storage API deletes files as supabase_storage_admin)
+-- Access control for releases/% is enforced by the RLS policies above.
 drop trigger if exists trg_protect_uchat_release_apks on storage.objects;
-create trigger trg_protect_uchat_release_apks
-  before delete on storage.objects
-  for each row
-  execute function public.protect_uchat_release_apks();
+drop function if exists public.protect_uchat_release_apks();

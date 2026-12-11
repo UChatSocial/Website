@@ -6,44 +6,93 @@ import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { TermsPage } from './pages/TermsPage';
 import { AdminReleaseManagerPage } from './pages/AdminReleaseManagerPage';
 import { DownloadApkRedirectPage } from './pages/DownloadApkRedirectPage';
+import { ProfilePreviewPage } from './pages/ProfilePreviewPage';
 
-type RoutePath = '/' | '/privacy' | '/terms' | '/admin' | '/download-apk';
+type AppRoute =
+  | { kind: 'home'; path: '/' }
+  | { kind: 'privacy'; path: '/privacy' }
+  | { kind: 'terms'; path: '/terms' }
+  | { kind: 'admin-apk'; path: '/admin-apk' }
+  | { kind: 'download-apk'; path: '/download-apk' }
+  | { kind: 'profile'; path: string; username: string };
 
-function resolveInitialRoute(): RoutePath {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('download')?.toLowerCase() === 'apk') {
-    return '/download-apk';
+function safeDecodeSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
   }
-  return normalizePath(window.location.pathname);
 }
 
-function normalizePath(pathname: string): RoutePath {
+function parseRouteFromLocation(pathname: string, search: string): AppRoute {
+  const params = new URLSearchParams(search);
+
+  const queryUsername = params.get('u')?.trim();
+  if (queryUsername) {
+    const clean = queryUsername.replace(/^@+/, '');
+    if (clean) {
+      return {
+        kind: 'profile',
+        path: `/u/${encodeURIComponent(clean)}`,
+        username: clean,
+      };
+    }
+  }
+
+  if (params.get('download')?.toLowerCase() === 'apk') {
+    return { kind: 'download-apk', path: '/download-apk' };
+  }
+
   const cleaned = pathname.replace(/\/+$/, '') || '/';
-  if (cleaned === '/privacy') return '/privacy';
-  if (cleaned === '/terms') return '/terms';
-  if (cleaned === '/admin') return '/admin';
-  if (cleaned === '/download-apk') return '/download-apk';
-  return '/';
+
+  const profileMatch = cleaned.match(/^\/(?:u|profile)\/([^/]+)$/i);
+  if (profileMatch?.[1]) {
+    const username = safeDecodeSegment(profileMatch[1]).replace(/^@+/, '');
+    if (username) {
+      return {
+        kind: 'profile',
+        path: cleaned,
+        username,
+      };
+    }
+  }
+
+  if (cleaned === '/privacy') return { kind: 'privacy', path: '/privacy' };
+  if (cleaned === '/terms') return { kind: 'terms', path: '/terms' };
+  if (cleaned === '/admin-apk' || cleaned === '/admin') {
+    return { kind: 'admin-apk', path: '/admin-apk' };
+  }
+  if (cleaned === '/download-apk') {
+    return { kind: 'download-apk', path: '/download-apk' };
+  }
+
+  return { kind: 'home', path: '/' };
 }
 
-const ROUTE_TITLES: Record<RoutePath, string> = {
-  '/': 'UChat — Private Real-Time Messaging for Android & Desktop',
-  '/privacy': 'Privacy Policy — UChat',
-  '/terms': 'Terms & Conditions — UChat',
-  '/admin': 'UChat',
-  '/download-apk': 'Downloading UChat Android APK — UChat',
+const STATIC_ROUTE_TITLES: Record<
+  Exclude<AppRoute['kind'], 'profile'>,
+  string
+> = {
+  home: 'UChat — Private Real-Time Messaging for Android & Desktop',
+  privacy: 'Privacy Policy — UChat',
+  terms: 'Terms & Conditions — UChat',
+  'admin-apk': 'Admin APK Release Manager — UChat',
+  'download-apk': 'Downloading UChat Android APK — UChat',
 };
 
 export default function App() {
-  const [currentPath, setCurrentPath] = useState<RoutePath>(() =>
-    resolveInitialRoute()
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRouteFromLocation(window.location.pathname, window.location.search)
   );
 
   // Sync browser back/forward navigation
   useEffect(() => {
     const handlePopState = () => {
-      const nextPath = resolveInitialRoute();
-      setCurrentPath(nextPath);
+      const nextRoute = parseRouteFromLocation(
+        window.location.pathname,
+        window.location.search
+      );
+      setRoute(nextRoute);
       if (!window.location.hash) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
@@ -53,12 +102,18 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Sync page title and canonical URL on route changes
+  // Sync page title (non-profile routes) and canonical URL on route changes
   useEffect(() => {
-    document.title = ROUTE_TITLES[currentPath];
-    const canonicalUrl = `${window.location.origin}${
-      currentPath === '/' ? '/' : currentPath
-    }`;
+    if (route.kind !== 'profile') {
+      document.title = STATIC_ROUTE_TITLES[route.kind];
+    }
+
+    const canonicalPath =
+      route.kind === 'profile'
+        ? `/u/${encodeURIComponent(route.username)}`
+        : route.path;
+    const canonicalUrl = `${window.location.origin}${canonicalPath}`;
+
     let canonicalLink = document.querySelector<HTMLLinkElement>(
       'link[rel="canonical"]'
     );
@@ -68,19 +123,28 @@ export default function App() {
       document.head.appendChild(canonicalLink);
     }
     canonicalLink.href = canonicalUrl;
-  }, [currentPath]);
+  }, [route]);
 
   const navigate = useCallback(
     (rawPath: string, hash?: string) => {
-      const targetPath = normalizePath(rawPath);
-      const nextUrl = hash ? `${targetPath}#${hash}` : targetPath;
+      const [pathOnly, searchPart = ''] = rawPath.split('?');
+      const nextRoute = parseRouteFromLocation(
+        pathOnly || '/',
+        searchPart ? `?${searchPart}` : ''
+      );
+      const nextUrl = hash ? `${nextRoute.path}#${hash}` : nextRoute.path;
 
-      if (window.location.pathname + window.location.hash !== nextUrl) {
+      const currentFull =
+        window.location.pathname +
+        window.location.search +
+        window.location.hash;
+      if (currentFull !== nextUrl) {
         window.history.pushState({}, '', nextUrl);
       }
 
-      const changingRoute = targetPath !== currentPath;
-      setCurrentPath(targetPath);
+      const changingRoute =
+        nextRoute.kind !== route.kind || nextRoute.path !== route.path;
+      setRoute(nextRoute);
 
       if (hash) {
         const scrollToTarget = () => {
@@ -101,32 +165,35 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [currentPath]
+    [route.kind, route.path]
   );
 
-  const isAdminRoute = currentPath === '/admin';
+  if (route.kind === 'profile') {
+    return (
+      <ProfilePreviewPage username={route.username} onNavigate={navigate} />
+    );
+  }
+
+  if (route.kind === 'admin-apk') {
+    return <AdminReleaseManagerPage onNavigate={navigate} />;
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAF9] text-[#0B1A13]">
-      {!isAdminRoute && (
-        <Navbar currentPath={currentPath} onNavigate={navigate} />
-      )}
+      <Navbar currentPath={route.path} onNavigate={navigate} />
 
       <main className="flex-1">
-        {currentPath === '/privacy' && (
+        {route.kind === 'privacy' && (
           <PrivacyPolicyPage onNavigate={navigate} />
         )}
-        {currentPath === '/terms' && <TermsPage onNavigate={navigate} />}
-        {currentPath === '/admin' && (
-          <AdminReleaseManagerPage onNavigate={navigate} />
-        )}
-        {currentPath === '/download-apk' && (
+        {route.kind === 'terms' && <TermsPage onNavigate={navigate} />}
+        {route.kind === 'download-apk' && (
           <DownloadApkRedirectPage onNavigate={navigate} />
         )}
-        {currentPath === '/' && <HomePage />}
+        {route.kind === 'home' && <HomePage onNavigate={navigate} />}
       </main>
 
-      {!isAdminRoute && <Footer onNavigate={navigate} />}
+      <Footer onNavigate={navigate} />
     </div>
   );
 }

@@ -1,34 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  ArrowLeft,
   Check,
   CheckCircle2,
   Copy,
+  Download,
   FileArchive,
-  HardDrive,
+  Lock,
   LogOut,
-  Trash2,
-  UploadCloud,
+  ShieldCheck,
+  Upload,
 } from 'lucide-react';
+import { UChatLogo } from '../components/UChatLogo';
+import { useLatestApkRelease } from '../hooks/useLatestApkRelease';
 import {
-  AdminApkFileItem,
-  AppReleaseRecord,
-  checkAdminDeviceAccess,
-  deleteAdminApkFile,
-  fetchAdminApkFiles,
-  fetchUserProfileSafely,
+  AdminSession,
+  ApkUploadProgress,
   formatFileSize,
   formatReleaseDate,
-  getPermanentLatestApkUrl,
-  getSupabaseClient,
-  isSupportedReleaseFileName,
-  isUChatAdminProfile,
-  MAX_APK_FILE_SIZE_BYTES,
+  formatVersionTag,
+  isSupabaseConfigured,
   MAX_APK_FILE_SIZE_MB,
-  publishApkRelease,
-  registerCurrentAdminDevice,
-  resolveAdminLoginEmails,
-  UserProfileRecord,
-  verifyIsUChatAdmin,
+  PUBLIC_DOWNLOAD_PAGE_URL,
+  signInUChatAdmin,
+  uploadAndPublishAdminApk,
 } from '../lib/supabase';
 
 interface AdminReleaseManagerPageProps {
@@ -38,295 +34,140 @@ interface AdminReleaseManagerPageProps {
 export function AdminReleaseManagerPage({
   onNavigate,
 }: AdminReleaseManagerPageProps) {
-  const [checkingAccess, setCheckingAccess] = useState(true);
-  const [deviceAllowed, setDeviceAllowed] = useState(false);
+  const configured = isSupabaseConfigured();
+  const {
+    release,
+    hasActiveApk,
+    loading: loadingRelease,
+    directApkUrl,
+    refresh: refreshRelease,
+  } = useLatestApkRelease();
 
-  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<UserProfileRecord | null>(null);
+  // Strictly in-memory admin session — never stored in localStorage/sessionStorage
+  const [session, setSession] = useState<AdminSession | null>(null);
 
-  // Minimal Login Form State (Username + Password only)
+  // Login form state
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [loginLoading, setLoginLoading] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // APK Upload State
+  // Upload form state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [versionName, setVersionName] = useState('1.12');
-  const [buildNumber, setBuildNumber] = useState('12');
+  const [versionName, setVersionName] = useState('');
+  const [buildNumber, setBuildNumber] = useState('1');
   const [releaseNotes, setReleaseNotes] = useState('');
   const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadStage, setUploadStage] = useState('');
+  const [uploadProgress, setUploadProgress] =
+    useState<ApkUploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [publishedRelease, setPublishedRelease] =
-    useState<AppReleaseRecord | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+
+  // Copy direct link feedback
   const [copiedDirectLink, setCopiedDirectLink] = useState(false);
 
-  // Uploaded APK Files Storage Management State (live + old)
-  const [storedApks, setStoredApks] = useState<AdminApkFileItem[]>([]);
-  const [loadingStoredApks, setLoadingStoredApks] = useState(false);
-  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
-  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
-  const [deletingKey, setDeletingKey] = useState<string | null>(null);
-  const [deletingAll, setDeletingAll] = useState(false);
-  const [storageError, setStorageError] = useState<string | null>(null);
-
-  const isAdmin = isUChatAdminProfile(profile);
-  const directApkUrl = getPermanentLatestApkUrl();
-
-  const loadStoredApkFiles = useCallback(async () => {
-    setLoadingStoredApks(true);
-    setStorageError(null);
-    try {
-      const { items, latestRelease, error } = await fetchAdminApkFiles();
-      if (error) {
-        setStorageError(error);
-      }
-      setStoredApks(items);
-      if (latestRelease) {
-        setBuildNumber(String((latestRelease.build_number || 1) + 1));
-      }
-    } finally {
-      setLoadingStoredApks(false);
-    }
-  }, []);
-
-  const initializeAdminPage = useCallback(async () => {
-    setCheckingAccess(true);
-    try {
-      // 1. Check whether this device is allowed (unregistered yet OR matches the first registered admin device)
-      const access = await checkAdminDeviceAccess();
-      if (!access.allowed) {
-        setDeviceAllowed(false);
-        document.title = '404 — No page found';
-        return;
-      }
-
-      setDeviceAllowed(true);
-
-      const supabase = getSupabaseClient();
-      if (!supabase) return;
-
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (session?.user) {
-        const resolvedProfile = await fetchUserProfileSafely(
-          session.user.id,
-          session.user.user_metadata as Record<string, unknown> | undefined,
-          session.user.email
-        );
-
-        const authorized = await verifyIsUChatAdmin(resolvedProfile);
-        if (authorized) {
-          // Verify/register this device in Supabase
-          const reg = await registerCurrentAdminDevice();
-          if (!reg.allowed) {
-            await supabase.auth.signOut();
-            setDeviceAllowed(false);
-            document.title = '404 — No page found';
-            return;
-          }
-          setSessionUserId(session.user.id);
-          setProfile({ ...resolvedProfile, is_admin: true });
-          await loadStoredApkFiles();
-        } else {
-          await supabase.auth.signOut();
-          setSessionUserId(null);
-          setProfile(null);
-        }
-      } else {
-        setSessionUserId(null);
-        setProfile(null);
-      }
-    } finally {
-      setCheckingAccess(false);
-    }
-  }, [loadStoredApkFiles]);
-
+  // Auto-increment build number whenever the live release loads or updates
   useEffect(() => {
-    void initializeAdminPage();
-  }, [initializeAdminPage]);
+    const nextBuild = (release?.build_number ?? 0) + 1;
+    setBuildNumber(String(nextBuild));
+  }, [release?.build_number]);
 
-  const handleLogin = async (event: React.FormEvent) => {
+  const handleSignIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setLoginError(null);
+    setSigningIn(true);
 
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      setLoginError('Service unavailable.');
-      return;
-    }
-
-    const rawUsername = username.trim();
-    if (!rawUsername || !password) {
-      setLoginError('Enter username and password.');
-      return;
-    }
-
-    setLoginLoading(true);
     try {
-      const candidateEmails = await resolveAdminLoginEmails(rawUsername);
-
-      let signedInUser: {
-        id: string;
-        email?: string | null;
-        user_metadata?: Record<string, unknown>;
-      } | null = null;
-      let lastError = 'Invalid username or password.';
-
-      for (const email of candidateEmails) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (!error && data.user) {
-          signedInUser = data.user;
-          break;
-        }
-        if (error) {
-          lastError = error.message;
-        }
-      }
-
-      if (!signedInUser) {
-        setLoginError(lastError);
-        return;
-      }
-
-      const resolvedProfile = await fetchUserProfileSafely(
-        signedInUser.id,
-        signedInUser.user_metadata,
-        signedInUser.email
-      );
-
-      const authorized = await verifyIsUChatAdmin(resolvedProfile);
-      if (!authorized) {
-        await supabase.auth.signOut();
-        setLoginError('Invalid admin credentials.');
-        return;
-      }
-
-      // Register this device as the first (and only) authorized admin device
-      const registration = await registerCurrentAdminDevice();
-      if (!registration.allowed) {
-        await supabase.auth.signOut();
-        setDeviceAllowed(false);
-        document.title = '404 — No page found';
-        return;
-      }
-
+      const adminSession = await signInUChatAdmin(username, password);
+      setSession(adminSession);
       setPassword('');
-      setSessionUserId(signedInUser.id);
-      setProfile({ ...resolvedProfile, is_admin: true });
-      await loadStoredApkFiles();
+    } catch (err) {
+      setLoginError(
+        err instanceof Error ? err.message : 'Admin sign-in failed.'
+      );
     } finally {
-      setLoginLoading(false);
+      setSigningIn(false);
     }
   };
 
-  const handleLogOut = async () => {
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
-    setSessionUserId(null);
-    setProfile(null);
-    setPublishedRelease(null);
+  const handleLogout = () => {
+    setSession(null);
     setSelectedFile(null);
-    setUploadProgress(0);
-    setUploadStage('');
+    setUploadProgress(null);
     setUploadError(null);
-    setStoredApks([]);
-    setConfirmDeleteKey(null);
-    setConfirmDeleteAll(false);
-    setStorageError(null);
-    setUsername('');
-    setPassword('');
+    setUploadSuccess(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleCopyDirectLink = async () => {
+    try {
+      await navigator.clipboard.writeText(PUBLIC_DOWNLOAD_PAGE_URL);
+      setCopiedDirectLink(true);
+      window.setTimeout(() => setCopiedDirectLink(false), 2000);
+    } catch {
+      setCopiedDirectLink(false);
+    }
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setUploadError(null);
+    setUploadSuccess(null);
     const file = event.target.files?.[0] ?? null;
-    if (!file) {
-      setSelectedFile(null);
-      return;
-    }
-    if (!isSupportedReleaseFileName(file.name)) {
-      setUploadError('Please select a valid .zip or .apk file.');
-      setSelectedFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-      return;
-    }
-    if (file.size > MAX_APK_FILE_SIZE_BYTES) {
-      setUploadError(
-        `File is ${formatFileSize(file.size)}. Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
-      );
-      setSelectedFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-      return;
-    }
     setSelectedFile(file);
+
+    // Suggest version name from filename if user hasn't typed one yet (e.g. uchat-1.15.apk -> 1.15)
+    if (file && !versionName.trim()) {
+      const match = file.name.match(/(\d+\.\d+(?:\.\d+)?)/);
+      if (match?.[1]) {
+        setVersionName(match[1]);
+      }
+    }
   };
 
-  const handleUploadApk = async (event: React.FormEvent) => {
+  const handlePublishApk = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!session) return;
+
     setUploadError(null);
+    setUploadSuccess(null);
 
     if (!selectedFile) {
-      setUploadError('Please select a .zip or .apk file.');
+      setUploadError('Please select an .apk file to upload.');
       return;
     }
 
-    if (selectedFile.size > MAX_APK_FILE_SIZE_BYTES) {
-      setUploadError(
-        `File is ${formatFileSize(selectedFile.size)}. Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
-      );
-      return;
-    }
-
-    const cleanVer = versionName.trim().replace(/^v/i, '');
     const parsedBuild = Number.parseInt(buildNumber.trim(), 10);
-
-    if (!cleanVer) {
-      setUploadError('Enter a Version Name (e.g. 1.12).');
-      return;
-    }
-
-    if (Number.isNaN(parsedBuild) || parsedBuild < 1) {
-      setUploadError('Enter a valid Build Number.');
+    if (!Number.isFinite(parsedBuild) || parsedBuild < 1) {
+      setUploadError('Enter a valid positive Build Number.');
       return;
     }
 
     setUploading(true);
-    setUploadProgress(1);
-    setUploadStage('Starting upload...');
-
     try {
-      const saved = await publishApkRelease({
+      const published = await uploadAndPublishAdminApk({
         file: selectedFile,
-        versionName: cleanVer,
+        versionName: versionName.trim(),
         buildNumber: parsedBuild,
         releaseNotes,
-        onProgress: (percent, stage) => {
-          setUploadProgress(percent);
-          setUploadStage(stage);
+        sessionToken: session.session_token,
+        onProgress: (progress) => {
+          setUploadProgress(progress);
         },
       });
 
-      setPublishedRelease(saved);
+      await refreshRelease();
+      setUploadSuccess(
+        `Published ${formatVersionTag(published.version_name)} (Build ${published.build_number}) — all Download UChat buttons are now live.`
+      );
       setSelectedFile(null);
+      setVersionName('');
+      setReleaseNotes('');
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
-      await loadStoredApkFiles();
     } catch (err) {
       setUploadError(
         err instanceof Error ? err.message : 'APK upload failed.'
@@ -336,552 +177,519 @@ export function AdminReleaseManagerPage({
     }
   };
 
-  const handleDeleteStoredApk = async (item: AdminApkFileItem) => {
-    setStorageError(null);
-    setDeletingKey(item.key);
-    try {
-      await deleteAdminApkFile(item);
-      setConfirmDeleteKey(null);
-      await loadStoredApkFiles();
-    } catch (err) {
-      setStorageError(
-        err instanceof Error ? err.message : 'Failed to delete APK file.'
-      );
-    } finally {
-      setDeletingKey(null);
-    }
-  };
+  const liveVersionTag = formatVersionTag(release?.version_name);
 
-  const handleDeleteAllStoredApks = async () => {
-    if (storedApks.length === 0) return;
-    setStorageError(null);
-    setDeletingAll(true);
-    try {
-      for (const item of storedApks) {
-        await deleteAdminApkFile(item);
-      }
-      setStoredApks([]);
-      setConfirmDeleteAll(false);
-      setConfirmDeleteKey(null);
-      await loadStoredApkFiles();
-    } catch (err) {
-      setStorageError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to delete some APK files.'
-      );
-      await loadStoredApkFiles();
-    } finally {
-      setDeletingAll(false);
-    }
-  };
-
-  const handleCopyDirectLink = async () => {
-    const link = publishedRelease?.download_url || directApkUrl;
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopiedDirectLink(true);
-      window.setTimeout(() => setCopiedDirectLink(false), 2000);
-    } catch {
-      setCopiedDirectLink(false);
-    }
-  };
-
-  // While checking device access, render neutral blank canvas so unauthorized devices never see any flash of login UI
-  if (checkingAccess) {
-    return <div className="min-h-screen bg-[#F8FAF9]" />;
-  }
-
-  // Unregistered device -> show "No page found"
-  if (!deviceAllowed) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F8FAF9] px-5 text-center">
-        <p className="font-mono text-sm font-semibold text-[#50685A]">404</p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0B1A13]">
-          No page found
-        </h1>
-        <p className="mt-2 max-w-sm text-sm text-[#50685A]">
-          The page you are looking for does not exist or has been moved.
-        </p>
-        <button
-          type="button"
-          onClick={() => onNavigate('/')}
-          className="mt-6 inline-flex min-h-[42px] items-center justify-center rounded-lg border border-[#0B2416]/15 bg-white px-5 py-2 text-sm font-medium text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D] hover:text-[#0E7A3D]"
-        >
-          Go to Home
-        </button>
-      </div>
-    );
-  }
-
-  // Authorized device, NOT logged in -> ONLY Username & Password fields
-  if (!sessionUserId || !isAdmin) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAF9] px-5">
-        <form
-          onSubmit={handleLogin}
-          className="w-full max-w-sm space-y-4 rounded-2xl border border-[#0B2416]/10 bg-white p-7 shadow-xs"
-        >
-          <div>
-            <label
-              htmlFor="admin-username"
-              className="block text-xs font-semibold text-[#0B1A13]"
-            >
-              Username
-            </label>
-            <input
-              id="admin-username"
-              type="text"
-              autoComplete="username"
-              required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Username"
-              className="mt-1.5 w-full rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3.5 py-2.5 text-sm text-[#0B1A13] placeholder-[#50685A]/70 focus:border-[#0E7A3D] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="admin-password"
-              className="block text-xs font-semibold text-[#0B1A13]"
-            >
-              Password
-            </label>
-            <input
-              id="admin-password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              className="mt-1.5 w-full rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3.5 py-2.5 text-sm text-[#0B1A13] placeholder-[#50685A]/70 focus:border-[#0E7A3D] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          {loginError && (
-            <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
-              {loginError}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={loginLoading}
-            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] disabled:opacity-50"
-          >
-            {loginLoading ? 'Signing in...' : 'Log In'}
-          </button>
-        </form>
-      </div>
-    );
-  }
-
-  // Logged in as Admin -> After APK upload finishes, directly show success + Copy Direct APK Link + Log Out button
-  if (publishedRelease) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAF9] px-5">
-        <div className="w-full max-w-md rounded-2xl border border-[#17B274]/35 bg-white p-7 shadow-xs">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2
-              className="h-6 w-6 shrink-0 text-[#0E7A3D]"
-              aria-hidden="true"
-            />
-            <div>
-              <h1 className="text-lg font-bold text-[#0B1A13]">
-                APK Uploaded (v{publishedRelease.version_name} · Build{' '}
-                {publishedRelease.build_number})
-              </h1>
-              <p className="font-mono text-xs tabular-nums text-[#50685A]">
-                {formatFileSize(publishedRelease.file_size_bytes)}
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 rounded-xl border border-[#0B2416]/10 bg-[#F8FAF9] p-3">
-            <p className="break-all font-mono text-xs text-[#0B1A13]">
-              {publishedRelease.download_url || directApkUrl}
-            </p>
-          </div>
-
-          <div className="mt-5 flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={handleCopyDirectLink}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A]"
-            >
-              {copiedDirectLink ? (
-                <>
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  <span>Direct APK Link Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                  <span>Copy Direct APK Link</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLogOut}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#0B2416]/20 bg-[#0B1A13] px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#173023]"
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span>Log Out</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setPublishedRelease(null);
-                setUploadProgress(0);
-                setUploadStage('');
-              }}
-              className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg border border-[#0B2416]/12 bg-[#F8FAF9] px-4 py-2 text-xs font-semibold text-[#50685A] transition-colors duration-150 hover:border-[#0E7A3D] hover:text-[#0B1A13]"
-            >
-              Manage Uploaded APK Files
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const totalStoredApkBytes = storedApks.reduce(
-    (sum, item) => sum + (item.fileSizeBytes || 0),
-    0
-  );
-
-  // Logged in as Admin -> Clean APK Upload Form + Uploaded APK Files Manager
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#F8FAF9] px-5 py-10">
-      <div className="w-full max-w-md space-y-5">
-        <div className="rounded-2xl border border-[#0B2416]/10 bg-white p-7 shadow-xs">
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="text-lg font-bold text-[#0B1A13]">
-              Upload Release (ZIP / APK)
-            </h1>
-            <button
-              type="button"
-              onClick={handleLogOut}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3 py-1.5 text-xs font-semibold text-[#0B1A13] transition-colors duration-150 hover:border-[#0E7A3D]"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Log Out</span>
-            </button>
-          </div>
+    <div className="relative flex min-h-dvh flex-col bg-[#04140B] text-[#F2FBF5] selection:bg-[#25D366]/30 selection:text-white">
+      <div
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 75% 45% at 50% 0%, rgba(37, 211, 102, 0.12) 0%, rgba(4, 20, 11, 0) 70%)',
+        }}
+        aria-hidden="true"
+      />
 
-          <form onSubmit={handleUploadApk} className="mt-5 space-y-4">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="apk-file-input"
-                  className="block text-xs font-semibold text-[#0B1A13]"
-                >
-                  Release File (.zip or .apk)
-                </label>
-                <span className="font-mono text-[11px] text-[#50685A]">
-                  Max {MAX_APK_FILE_SIZE_MB} MB
-                </span>
-              </div>
-              <input
-                ref={fileInputRef}
-                id="apk-file-input"
-                type="file"
-                accept=".zip,.apk,application/zip,application/x-zip-compressed,application/vnd.android.package-archive"
-                onChange={handleFileChange}
-                disabled={uploading}
-                className="mt-1.5 block w-full cursor-pointer rounded-xl border border-dashed border-[#0B2416]/25 bg-[#F8FAF9] px-3.5 py-3 text-xs text-[#0B1A13] file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[#25D366] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#06140C] hover:border-[#0E7A3D]"
-              />
-              {selectedFile && (
-                <div className="mt-2 flex items-center justify-between rounded-lg border border-[#17B274]/30 bg-[#E8F7EE] px-3 py-2 font-mono text-xs">
-                  <span className="flex items-center gap-1.5 truncate text-[#0B1A13]">
-                    <FileArchive
-                      className="h-3.5 w-3.5 shrink-0 text-[#0E7A3D]"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{selectedFile.name}</span>
-                  </span>
-                  <span className="shrink-0 font-semibold tabular-nums text-[#0E7A3D]">
-                    {formatFileSize(selectedFile.size)}
-                  </span>
-                </div>
-              )}
-            </div>
+      {/* Top Bar */}
+      <header className="relative z-10 border-b border-white/10 bg-[#04140B]/85 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4 px-5 sm:px-8">
+          <a
+            href="/"
+            onClick={(event) => {
+              event.preventDefault();
+              onNavigate('/');
+            }}
+            className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-white transition-opacity duration-150 hover:opacity-85"
+          >
+            <UChatLogo size={30} className="shrink-0" />
+            <span>UChat Admin APK</span>
+          </a>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label
-                  htmlFor="apk-version-name"
-                  className="block text-xs font-semibold text-[#0B1A13]"
-                >
-                  Version Name
-                </label>
-                <input
-                  id="apk-version-name"
-                  type="text"
-                  required
-                  disabled={uploading}
-                  value={versionName}
-                  onChange={(e) => setVersionName(e.target.value)}
-                  placeholder="1.12"
-                  className="mt-1.5 w-full rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3 py-2 font-mono text-sm tabular-nums text-[#0B1A13] focus:border-[#0E7A3D] focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="apk-build-number"
-                  className="block text-xs font-semibold text-[#0B1A13]"
-                >
-                  Build Number
-                </label>
-                <input
-                  id="apk-build-number"
-                  type="number"
-                  min={1}
-                  required
-                  disabled={uploading}
-                  value={buildNumber}
-                  onChange={(e) => setBuildNumber(e.target.value)}
-                  placeholder="12"
-                  className="mt-1.5 w-full rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3 py-2 font-mono text-sm tabular-nums text-[#0B1A13] focus:border-[#0E7A3D] focus:bg-white focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="apk-release-notes"
-                className="block text-xs font-semibold text-[#0B1A13]"
+          <div className="flex items-center gap-2.5">
+            {session && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/15 bg-[#0B2416] px-3.5 py-2 text-xs font-semibold text-[#E8F8EE] transition-colors duration-150 hover:border-red-400/50 hover:text-red-200"
               >
-                Release Notes
-              </label>
-              <textarea
-                id="apk-release-notes"
-                rows={3}
-                disabled={uploading}
-                value={releaseNotes}
-                onChange={(e) => setReleaseNotes(e.target.value)}
-                placeholder="What's new in this release..."
-                className="mt-1.5 w-full rounded-lg border border-[#0B2416]/15 bg-[#F8FAF9] px-3 py-2 text-sm text-[#0B1A13] placeholder-[#50685A]/70 focus:border-[#0E7A3D] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            {(uploading || uploadProgress > 0) && (
-              <div className="rounded-xl border border-[#17B274]/35 bg-[#E8F7EE] p-3.5">
-                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#0B1A13]">
-                  <span className="truncate">{uploadStage}</span>
-                  <span className="font-mono tabular-nums text-[#0E7A3D]">
-                    {uploadProgress}%
-                  </span>
-                </div>
-                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
-                  <div
-                    className="h-full rounded-full bg-[#25D366] transition-all duration-150"
-                    style={{ width: `${uploadProgress}%` }}
-                  />
-                </div>
-              </div>
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Log Out</span>
+              </button>
             )}
 
-            {uploadError && (
-              <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-800">
-                {uploadError}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={uploading || !selectedFile}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] disabled:cursor-not-allowed disabled:opacity-50"
+            <a
+              href="/"
+              onClick={(event) => {
+                event.preventDefault();
+                onNavigate('/');
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium text-[#9CC7AC] transition-colors duration-150 hover:text-white"
             >
-              <UploadCloud className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {uploading ? `Uploading (${uploadProgress}%)...` : 'Upload APK'}
-              </span>
-            </button>
-          </form>
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>UChat Home</span>
+            </a>
+          </div>
         </div>
+      </header>
 
-        {/* Uploaded APK Files (Live & Old) Storage Cleanup */}
-        <div className="rounded-2xl border border-[#0B2416]/10 bg-white p-6 shadow-xs">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <HardDrive
-                className="h-4 w-4 text-[#0E7A3D]"
+      <main className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-5 py-10 sm:px-8 sm:py-14">
+        {!configured ? (
+          <div className="mx-auto w-full max-w-md rounded-2xl border border-amber-400/30 bg-[#0B2416] p-7">
+            <div className="flex items-start gap-3">
+              <AlertCircle
+                className="mt-0.5 h-5 w-5 shrink-0 text-amber-400"
                 aria-hidden="true"
               />
-              <h2 className="text-sm font-bold text-[#0B1A13]">
-                Uploaded APK Files
-              </h2>
+              <div>
+                <h1 className="text-lg font-bold text-white">
+                  Backend Not Configured
+                </h1>
+                <p className="mt-1.5 text-sm leading-relaxed text-[#A3C7B1]">
+                  Configure your Supabase URL and Anon Key environment variables
+                  to use the Admin APK Release Manager.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : !session ? (
+          /* Admin Login Card */
+          <section className="mx-auto w-full max-w-md rounded-3xl border border-[#25D366]/18 bg-[#0B2416] p-7 shadow-[0_24px_64px_rgba(0,0,0,0.45)] sm:p-8">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#25D366]/25 bg-[#25D366]/10 text-[#25D366]">
+                <Lock className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h1 className="text-xl font-bold tracking-tight text-white">
+                  Admin APK Release Manager
+                </h1>
+                <p className="text-xs text-[#9CC7AC]">
+                  Sign in with your UChat admin @username
+                </p>
+              </div>
             </div>
 
-            {storedApks.length > 0 && (
-              <span className="font-mono text-xs tabular-nums text-[#50685A]">
-                {storedApks.length} {storedApks.length === 1 ? 'file' : 'files'}
-                {totalStoredApkBytes > 0
-                  ? ` · ${formatFileSize(totalStoredApkBytes)}`
-                  : ''}
-              </span>
-            )}
-          </div>
+            <form onSubmit={handleSignIn} className="mt-6 space-y-4">
+              <div>
+                <label
+                  htmlFor="uchat-admin-username"
+                  className="block text-xs font-semibold text-[#CBE5D4]"
+                >
+                  Admin @username
+                </label>
+                <input
+                  id="uchat-admin-username"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  placeholder="@username"
+                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#06180E] px-4 py-3 text-sm text-white placeholder-[#6D927B] outline-none transition-colors duration-150 focus:border-[#25D366]"
+                />
+              </div>
 
-          <p className="mt-1.5 text-[11px] leading-relaxed text-[#50685A]">
-            Delete old or live APK files to free Supabase Storage. If the live
-            APK is deleted, website download buttons become linkless until a new
-            APK is uploaded.
-          </p>
+              <div>
+                <label
+                  htmlFor="uchat-admin-password"
+                  className="block text-xs font-semibold text-[#CBE5D4]"
+                >
+                  Password
+                </label>
+                <input
+                  id="uchat-admin-password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Enter admin password"
+                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#06180E] px-4 py-3 text-sm text-white placeholder-[#6D927B] outline-none transition-colors duration-150 focus:border-[#25D366]"
+                />
+              </div>
 
-          {storageError && (
-            <p className="mt-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
-              {storageError}
+              {loginError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-xl border border-red-400/35 bg-red-950/50 px-3.5 py-3 text-xs leading-relaxed text-red-200"
+                >
+                  <AlertCircle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-red-400"
+                    aria-hidden="true"
+                  />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={signingIn}
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3 text-sm font-bold text-[#04140B] transition-colors duration-150 hover:bg-[#20BD5A] disabled:cursor-not-allowed disabled:opacity-65"
+              >
+                {signingIn ? 'Verifying admin access...' : 'Sign In as Admin'}
+              </button>
+            </form>
+
+            <p className="mt-5 text-center text-[11px] text-[#7CA48C]">
+              Session token is kept strictly in memory and cleared on logout or
+              tab close.
             </p>
-          )}
+          </section>
+        ) : (
+          /* Authenticated Admin Release Manager */
+          <div className="space-y-6">
+            {/* Signed-in Admin Header */}
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#25D366]/20 bg-[#0B2416] px-6 py-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#25D366]/15 text-[#25D366]">
+                  <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-white">
+                    {session.display_name}
+                  </p>
+                  <p className="font-mono text-xs text-[#7AE8A3]">
+                    @{session.username} · Verified Admin
+                  </p>
+                </div>
+              </div>
 
-          {loadingStoredApks ? (
-            <p className="mt-4 text-xs text-[#50685A]">
-              Loading APK files...
-            </p>
-          ) : storedApks.length === 0 ? (
-            <p className="mt-3 text-xs text-[#50685A]">
-              No APK files in storage. Website download buttons are currently
-              linkless.
-            </p>
-          ) : (
-            <>
-              <ul className="mt-4 divide-y divide-[#0B2416]/8">
-                {storedApks.map((item) => {
-                  const isDeleting = deletingKey === item.key || deletingAll;
-                  const isConfirming = confirmDeleteKey === item.key;
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#06180E] px-4 py-2 text-xs font-semibold text-[#E8F8EE] transition-colors duration-150 hover:border-red-400/50 hover:text-red-200"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Log Out</span>
+              </button>
+            </div>
 
-                  return (
-                    <li
-                      key={item.key}
-                      className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* Left Column: Current Live Release Info */}
+              <section className="rounded-3xl border border-white/10 bg-[#0B2416] p-6 sm:p-7 lg:col-span-5">
+                <span className="font-mono text-xs font-semibold text-[#25D366]">
+                  Live Release
+                </span>
+                <h2 className="mt-1.5 text-lg font-bold text-white">
+                  Current Published APK
+                </h2>
+
+                {loadingRelease ? (
+                  <div className="mt-5 space-y-3">
+                    <div className="h-5 w-32 animate-pulse rounded bg-[#143925]" />
+                    <div className="h-4 w-48 animate-pulse rounded bg-[#143925]" />
+                    <div className="h-10 w-full animate-pulse rounded-xl bg-[#143925]" />
+                  </div>
+                ) : hasActiveApk && release ? (
+                  <div className="mt-5 space-y-4">
+                    <dl className="space-y-2.5 rounded-2xl border border-white/10 bg-[#06180E] p-4 font-mono text-xs">
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="text-[#8AB39A]">Version</dt>
+                        <dd className="font-bold text-[#7AE8A3]">
+                          {liveVersionTag}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="text-[#8AB39A]">Build</dt>
+                        <dd className="tabular-nums text-white">
+                          Build {release.build_number}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="text-[#8AB39A]">File Size</dt>
+                        <dd className="tabular-nums text-white">
+                          {formatFileSize(release.file_size_bytes)}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="text-[#8AB39A]">Updated</dt>
+                        <dd className="text-white">
+                          {formatReleaseDate(release.updated_at)}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-2.5">
+                        <dt className="text-[#8AB39A]">File</dt>
+                        <dd className="truncate text-[#CDE5D6]">
+                          {release.file_name}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    {release.release_notes && (
+                      <div className="rounded-xl border border-white/10 bg-[#06180E] px-4 py-3">
+                        <p className="font-mono text-[11px] font-semibold text-[#8AB39A]">
+                          Release Notes
+                        </p>
+                        <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-[#D8EFE0]">
+                          {release.release_notes}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mt-5 rounded-2xl border border-white/10 bg-[#06180E] p-4 text-xs leading-relaxed text-[#9CC7AC]">
+                    No Android APK has been published yet. Upload your first
+                    `.apk` build using the form to enable downloads site-wide.
+                  </div>
+                )}
+
+                {/* Copy Direct APK Link + Test Download */}
+                <div className="mt-6 flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyDirectLink}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#25D366]/35 bg-[#06180E] px-4 py-2.5 text-xs font-semibold text-[#E8F8EE] transition-colors duration-150 hover:border-[#25D366]"
+                  >
+                    {copiedDirectLink ? (
+                      <>
+                        <Check
+                          className="h-4 w-4 text-[#25D366]"
+                          aria-hidden="true"
+                        />
+                        <span>Copied Direct APK Link</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                        <span>Copy Direct APK Link</span>
+                      </>
+                    )}
+                  </button>
+
+                  {hasActiveApk && release ? (
+                    <a
+                      href={directApkUrl}
+                      download={release.file_name}
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#163C27] px-4 py-2.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[#1D4E33]"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="truncate text-xs font-semibold text-[#0B1A13]">
-                            {item.versionLabel}
-                          </p>
-                          <span
-                            className={`shrink-0 font-mono text-[10px] font-semibold ${
-                              item.isLive ? 'text-[#0E7A3D]' : 'text-[#50685A]'
-                            }`}
-                          >
-                            {item.isLive ? '· Live' : '· Old'}
-                          </span>
-                        </div>
-                        <p className="truncate font-mono text-[11px] text-[#50685A]">
-                          {item.fileName}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[11px] tabular-nums text-[#50685A]">
-                          {item.fileSizeBytes > 0
-                            ? formatFileSize(item.fileSizeBytes)
-                            : 'Size unknown'}
-                          {item.updatedAt
-                            ? ` · ${formatReleaseDate(item.updatedAt)}`
-                            : ''}
-                        </p>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {isConfirming ? (
-                          <>
-                            <button
-                              type="button"
-                              disabled={isDeleting}
-                              onClick={() => handleDeleteStoredApk(item)}
-                              className="inline-flex items-center rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-red-700 disabled:opacity-50"
-                            >
-                              {isDeleting ? 'Deleting...' : 'Confirm'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isDeleting}
-                              onClick={() => setConfirmDeleteKey(null)}
-                              className="inline-flex items-center rounded-lg border border-[#0B2416]/15 bg-white px-2.5 py-1.5 text-xs font-medium text-[#50685A] transition-colors duration-150 hover:text-[#0B1A13]"
-                            >
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={isDeleting}
-                            onClick={() => {
-                              setConfirmDeleteAll(false);
-                              setConfirmDeleteKey(item.key);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition-colors duration-150 hover:border-red-300 hover:bg-red-100 disabled:opacity-50"
-                            aria-label={`Delete ${item.fileName}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              {storedApks.length > 1 && (
-                <div className="mt-4 border-t border-[#0B2416]/8 pt-3">
-                  {confirmDeleteAll ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-red-700">
-                        Delete all {storedApks.length} APK files?
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={deletingAll}
-                          onClick={handleDeleteAllStoredApks}
-                          className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-red-700 disabled:opacity-50"
-                        >
-                          {deletingAll ? 'Deleting...' : 'Delete All'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={deletingAll}
-                          onClick={() => setConfirmDeleteAll(false)}
-                          className="rounded-lg border border-[#0B2416]/15 bg-white px-2.5 py-1.5 text-xs font-medium text-[#50685A]"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <span>Test Download</span>
+                    </a>
                   ) : (
                     <button
                       type="button"
-                      disabled={deletingAll || deletingKey !== null}
-                      onClick={() => {
-                        setConfirmDeleteKey(null);
-                        setConfirmDeleteAll(true);
-                      }}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition-colors duration-150 hover:border-red-300 hover:bg-red-100 disabled:opacity-50"
+                      disabled
+                      className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#112A1C] px-4 py-2.5 text-xs font-semibold text-[#6F917D]"
                     >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        Delete All APKs
-                        {totalStoredApkBytes > 0
-                          ? ` (Free ${formatFileSize(totalStoredApkBytes)})`
-                          : ''}
-                      </span>
+                      <Download
+                        className="h-4 w-4 opacity-60"
+                        aria-hidden="true"
+                      />
+                      <span>Test Download</span>
                     </button>
                   )}
+
+                  <p className="truncate text-center font-mono text-[11px] text-[#7CA48C]">
+                    {PUBLIC_DOWNLOAD_PAGE_URL}
+                  </p>
                 </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+              </section>
+
+              {/* Right Column: Upload New APK Form */}
+              <section className="rounded-3xl border border-[#25D366]/20 bg-[#0B2416] p-6 sm:p-7 lg:col-span-7">
+                <span className="font-mono text-xs font-semibold text-[#25D366]">
+                  Publish Update
+                </span>
+                <h2 className="mt-1.5 text-lg font-bold text-white">
+                  Upload New Android APK
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#9CC7AC]">
+                  Replaces{' '}
+                  <span className="font-mono text-[#CBE5D4]">
+                    releases/uchat-latest.apk
+                  </span>{' '}
+                  and immediately updates every Download UChat button across the
+                  site (max {MAX_APK_FILE_SIZE_MB} MB).
+                </p>
+
+                <form onSubmit={handlePublishApk} className="mt-6 space-y-4">
+                  {/* APK File Picker */}
+                  <div>
+                    <label
+                      htmlFor="uchat-apk-file"
+                      className="block text-xs font-semibold text-[#CBE5D4]"
+                    >
+                      Android APK File (.apk)
+                    </label>
+                    <label
+                      htmlFor="uchat-apk-file"
+                      className={`mt-1.5 flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed px-4 py-4 transition-colors duration-150 ${
+                        selectedFile
+                          ? 'border-[#25D366]/60 bg-[#25D366]/10'
+                          : 'border-white/20 bg-[#06180E] hover:border-[#25D366]/45'
+                      }`}
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F2F1E] text-[#25D366]">
+                        <FileArchive className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        {selectedFile ? (
+                          <>
+                            <p className="truncate text-sm font-semibold text-white">
+                              {selectedFile.name}
+                            </p>
+                            <p className="font-mono text-xs tabular-nums text-[#7AE8A3]">
+                              {formatFileSize(selectedFile.size)} · Ready to
+                              upload
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-sm font-medium text-white">
+                              Choose UChat .apk file
+                            </p>
+                            <p className="text-xs text-[#8AB39A]">
+                              Accepts .apk files up to {MAX_APK_FILE_SIZE_MB} MB
+                            </p>
+                          </>
+                        )}
+                      </div>
+                      <input
+                        ref={fileInputRef}
+                        id="uchat-apk-file"
+                        type="file"
+                        accept=".apk,application/vnd.android.package-archive"
+                        onChange={handleFileChange}
+                        disabled={uploading}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Version Name & Build Number */}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="uchat-version-name"
+                        className="block text-xs font-semibold text-[#CBE5D4]"
+                      >
+                        Version Name
+                      </label>
+                      <input
+                        id="uchat-version-name"
+                        type="text"
+                        required
+                        disabled={uploading}
+                        value={versionName}
+                        onChange={(event) => setVersionName(event.target.value)}
+                        placeholder="1.15"
+                        className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#06180E] px-4 py-2.5 font-mono text-sm text-white placeholder-[#6D927B] outline-none transition-colors duration-150 focus:border-[#25D366] disabled:opacity-60"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="uchat-build-number"
+                        className="block text-xs font-semibold text-[#CBE5D4]"
+                      >
+                        Build Number
+                      </label>
+                      <input
+                        id="uchat-build-number"
+                        type="number"
+                        min={1}
+                        step={1}
+                        required
+                        disabled={uploading}
+                        value={buildNumber}
+                        onChange={(event) => setBuildNumber(event.target.value)}
+                        className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#06180E] px-4 py-2.5 font-mono text-sm tabular-nums text-white placeholder-[#6D927B] outline-none transition-colors duration-150 focus:border-[#25D366] disabled:opacity-60"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Optional Release Notes */}
+                  <div>
+                    <label
+                      htmlFor="uchat-release-notes"
+                      className="block text-xs font-semibold text-[#CBE5D4]"
+                    >
+                      Release Notes{' '}
+                      <span className="font-normal text-[#7CA48C]">
+                        (Optional)
+                      </span>
+                    </label>
+                    <textarea
+                      id="uchat-release-notes"
+                      rows={3}
+                      disabled={uploading}
+                      value={releaseNotes}
+                      onChange={(event) => setReleaseNotes(event.target.value)}
+                      placeholder="Bug fixes, faster sync, and improved call quality..."
+                      className="mt-1.5 w-full resize-y rounded-xl border border-white/15 bg-[#06180E] px-4 py-2.5 text-sm text-white placeholder-[#6D927B] outline-none transition-colors duration-150 focus:border-[#25D366] disabled:opacity-60"
+                    />
+                  </div>
+
+                  {/* Live XHR Percentage + MB Progress Bar */}
+                  {uploadProgress && (
+                    <div className="rounded-2xl border border-[#25D366]/30 bg-[#06180E] p-4">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-white">
+                          {uploadProgress.stage}
+                        </span>
+                        <span className="font-mono font-bold tabular-nums text-[#25D366]">
+                          {uploadProgress.percent}%
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-[#123020]">
+                        <div
+                          className="h-full rounded-full bg-[#25D366] transition-all duration-150"
+                          style={{ width: `${uploadProgress.percent}%` }}
+                        />
+                      </div>
+
+                      <p className="mt-2 font-mono text-[11px] tabular-nums text-[#8AB39A]">
+                        {formatFileSize(uploadProgress.loadedBytes)} /{' '}
+                        {formatFileSize(uploadProgress.totalBytes)}
+                      </p>
+                    </div>
+                  )}
+
+                  {uploadError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2.5 rounded-xl border border-red-400/35 bg-red-950/50 px-3.5 py-3 text-xs leading-relaxed text-red-200"
+                    >
+                      <AlertCircle
+                        className="mt-0.5 h-4 w-4 shrink-0 text-red-400"
+                        aria-hidden="true"
+                      />
+                      <span>{uploadError}</span>
+                    </div>
+                  )}
+
+                  {uploadSuccess && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2.5 rounded-xl border border-[#25D366]/40 bg-[#25D366]/12 px-3.5 py-3 text-xs leading-relaxed text-[#D8FBE4]"
+                    >
+                      <CheckCircle2
+                        className="mt-0.5 h-4 w-4 shrink-0 text-[#25D366]"
+                        aria-hidden="true"
+                      />
+                      <span>{uploadSuccess}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={uploading || !selectedFile}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3 text-sm font-bold text-[#04140B] shadow-[0_10px_28px_rgba(37,211,102,0.22)] transition-colors duration-150 hover:bg-[#20BD5A] disabled:cursor-not-allowed disabled:opacity-55"
+                  >
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {uploading
+                        ? 'Uploading & Publishing APK...'
+                        : 'Upload & Publish APK'}
+                    </span>
+                  </button>
+                </form>
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }

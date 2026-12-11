@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  AppReleaseRecord,
+  buildForceDownloadUrl,
   fetchLatestApkRelease,
   isSupabaseConfigured,
+  LatestApkRelease,
 } from '../lib/supabase';
 
 export interface LatestApkState {
-  release: AppReleaseRecord | null;
+  release: LatestApkRelease | null;
   hasActiveApk: boolean;
   loading: boolean;
   error: string | null;
@@ -17,7 +18,7 @@ export interface LatestApkState {
 
 export function useLatestApkRelease(): LatestApkState {
   const configured = isSupabaseConfigured();
-  const [release, setRelease] = useState<AppReleaseRecord | null>(null);
+  const [release, setRelease] = useState<LatestApkRelease | null>(null);
   const [loading, setLoading] = useState<boolean>(configured);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,10 +54,9 @@ export function useLatestApkRelease(): LatestApkState {
     };
   }, [refresh]);
 
-  const directApkUrl =
-    release?.download_url && release.download_url.startsWith('http')
-      ? release.download_url
-      : '';
+  const directApkUrl = release
+    ? buildForceDownloadUrl(release.download_url, release.file_name)
+    : '';
   const hasActiveApk = Boolean(release && directApkUrl);
 
   return {

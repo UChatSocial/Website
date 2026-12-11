@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowUpRight, Download, Menu, X } from 'lucide-react';
 import { UChatLogo } from './UChatLogo';
 import { useLatestApkRelease } from '../hooks/useLatestApkRelease';
-import { formatFileSize, getReleaseDownloadFileName } from '../lib/supabase';
+import { formatFileSize, formatVersionTag } from '../lib/supabase';
 
 export const UCHAT_WEB_URL = 'https://web-uchat.pages.dev/';
 
@@ -25,12 +25,9 @@ const NAV_ITEMS: ReadonlyArray<{
 export function Navbar({ currentPath, onNavigate }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { release, hasActiveApk, directApkUrl } = useLatestApkRelease();
-  const downloadFileName = getReleaseDownloadFileName(directApkUrl);
-  const isZipRelease = downloadFileName.endsWith('.zip');
 
-  const versionBadge = release?.version_name
-    ? `v${release.version_name.replace(/^v/i, '')}`
-    : '';
+  const downloadFileName = release?.file_name || 'uchat-latest.apk';
+  const versionBadge = formatVersionTag(release?.version_name);
   const sizeBadge = release?.file_size_bytes
     ? ` · ${formatFileSize(release.file_size_bytes)}`
     : '';
@@ -66,7 +63,7 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
     onNavigate(path, hash);
   };
 
-  const handleLegalClick = (
+  const handleRouteClick = (
     event: React.MouseEvent<HTMLAnchorElement>,
     path: string
   ) => {
@@ -124,24 +121,26 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
               download={downloadFileName}
               rel="noopener noreferrer"
               className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-4 py-2 text-sm font-semibold text-[#06140C] transition-colors duration-150 hover:bg-[#20BD5A] md:inline-flex"
-              title={`Download Latest Android ${isZipRelease ? 'ZIP' : 'APK'} (${versionBadge}${sizeBadge})`}
+              title={`Download Latest Android APK (${versionBadge}${sizeBadge})`}
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {isZipRelease ? 'Download UChat ZIP' : 'Download UChat APK'}
-              </span>
-              <span className="font-mono text-xs font-bold tabular-nums text-[#06140C]/80">
-                {versionBadge}
-              </span>
+              <span>Download APK</span>
+              {versionBadge && (
+                <span className="font-mono text-xs font-bold tabular-nums text-[#06140C]/80">
+                  {versionBadge}
+                </span>
+              )}
             </a>
           ) : (
-            <span
-              aria-disabled="true"
-              className="hidden shrink-0 cursor-not-allowed select-none items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#DDE7E1] px-4 py-2 text-sm font-semibold text-[#50685A] md:inline-flex"
+            <button
+              type="button"
+              disabled
+              title="Latest Android APK will appear here once uploaded by admin."
+              className="hidden shrink-0 cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#DDE7E1] px-4 py-2 text-sm font-semibold text-[#50685A] md:inline-flex"
             >
               <Download className="h-4 w-4 opacity-60" aria-hidden="true" />
-              <span>Download UChat APK</span>
-            </span>
+              <span>Download APK</span>
+            </button>
           )}
 
           <button
@@ -187,7 +186,7 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
             <div className="my-2 h-px bg-[#0B2416]/10" />
             <a
               href="/privacy"
-              onClick={(event) => handleLegalClick(event, '/privacy')}
+              onClick={(event) => handleRouteClick(event, '/privacy')}
               className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#EBF2EE] ${
                 currentPath === '/privacy'
                   ? 'text-[#0E7A3D]'
@@ -198,7 +197,7 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
             </a>
             <a
               href="/terms"
-              onClick={(event) => handleLegalClick(event, '/terms')}
+              onClick={(event) => handleRouteClick(event, '/terms')}
               className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 hover:bg-[#EBF2EE] ${
                 currentPath === '/terms'
                   ? 'text-[#0E7A3D]'
@@ -206,6 +205,13 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
               }`}
             >
               Terms &amp; Conditions
+            </a>
+            <a
+              href="/admin-apk"
+              onClick={(event) => handleRouteClick(event, '/admin-apk')}
+              className="flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium text-[#50685A] transition-colors duration-150 hover:bg-[#EBF2EE] hover:text-[#0B1A13]"
+            >
+              Admin APK Upload
             </a>
             <div className="mt-3 flex flex-col gap-2">
               {hasActiveApk ? (
@@ -217,19 +223,19 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
                   <span>
-                    Download Latest Android {isZipRelease ? 'ZIP' : 'APK'} (
-                    {versionBadge}
+                    Download APK ({versionBadge}
                     {sizeBadge})
                   </span>
                 </a>
               ) : (
-                <span
-                  aria-disabled="true"
-                  className="flex min-h-[44px] w-full cursor-not-allowed select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#DDE7E1] px-4 py-2.5 text-sm font-semibold text-[#50685A]"
+                <button
+                  type="button"
+                  disabled
+                  className="flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#DDE7E1] px-4 py-2.5 text-sm font-semibold text-[#50685A]"
                 >
                   <Download className="h-4 w-4 opacity-60" aria-hidden="true" />
-                  <span>Download Latest Android APK</span>
-                </span>
+                  <span>Download APK</span>
+                </button>
               )}
               <a
                 href={UCHAT_WEB_URL}
