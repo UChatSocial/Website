@@ -18,12 +18,19 @@ export default defineConfig(({mode}) => {
     process.env.VITE_SUPABASE_ANON_KEY ||
     process.env.SUPABASE_ANON_KEY ||
     '';
+  const mediaApiUrl =
+    env.VITE_MEDIA_API_URL ||
+    env.MEDIA_API_URL ||
+    process.env.VITE_MEDIA_API_URL ||
+    process.env.MEDIA_API_URL ||
+    '';
 
   return {
     base: '/',
     define: {
       __UCHAT_SUPABASE_URL__: JSON.stringify(supabaseUrl),
       __UCHAT_SUPABASE_ANON_KEY__: JSON.stringify(supabaseAnonKey),
+      __UCHAT_MEDIA_API_URL__: JSON.stringify(mediaApiUrl),
     },
     plugins: [
       react(),

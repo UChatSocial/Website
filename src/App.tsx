@@ -60,7 +60,11 @@ function parseRouteFromLocation(pathname: string, search: string): AppRoute {
 
   if (lowerCleaned === '/privacy') return { kind: 'privacy', path: '/privacy' };
   if (lowerCleaned === '/terms') return { kind: 'terms', path: '/terms' };
-  if (lowerCleaned === '/admin' || lowerCleaned.startsWith('/admin/')) {
+  if (
+    lowerCleaned === '/admin' ||
+    lowerCleaned.startsWith('/admin/') ||
+    lowerCleaned === '/admin-apk'
+  ) {
     return { kind: 'admin', path: '/admin' };
   }
   if (lowerCleaned === '/download-apk') {
