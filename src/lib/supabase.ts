@@ -499,6 +499,14 @@ export async function signInUChatAdmin(
   };
 }
 
+function sanitizeAsciiHeaderValue(raw: string, fallback: string): string {
+  const cleaned = raw
+    .replace(/[^\x20-\x7E]/g, '_')
+    .replace(/[\r\n"\\]/g, '')
+    .trim();
+  return cleaned || fallback;
+}
+
 function uploadApkToR2WithProgress(params: {
   file: File;
   sessionToken: string;
@@ -507,17 +515,41 @@ function uploadApkToR2WithProgress(params: {
   const { file, sessionToken, onProgress } = params;
   const mediaApiUrl = getR2MediaApiUrl();
   const endpoint = `${mediaApiUrl}/upload/${LATEST_APK_STORAGE_PATH}`;
-  const safeFileNameHeader = file.name.replace(/[\r\n]/g, '').trim() || 'uchat-latest.apk';
+  const safeFileNameHeader = sanitizeAsciiHeaderValue(
+    file.name,
+    'uchat-latest.apk'
+  );
+  const safeTokenHeader = sanitizeAsciiHeaderValue(sessionToken, '');
+
+  if (!safeTokenHeader) {
+    return Promise.reject(
+      new Error('Invalid admin session token. Please log out and sign in again.')
+    );
+  }
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', endpoint, true);
-    xhr.setRequestHeader('x-uchat-token', sessionToken);
-    xhr.setRequestHeader('x-file-name', safeFileNameHeader);
-    xhr.setRequestHeader(
-      'Content-Type',
-      'application/vnd.android.package-archive'
-    );
+    xhr.timeout = 0;
+    xhr.withCredentials = false;
+
+    try {
+      xhr.setRequestHeader('x-uchat-token', safeTokenHeader);
+      xhr.setRequestHeader('x-file-name', safeFileNameHeader);
+      xhr.setRequestHeader(
+        'Content-Type',
+        'application/vnd.android.package-archive'
+      );
+    } catch (headerErr) {
+      reject(
+        new Error(
+          headerErr instanceof Error
+            ? `Invalid upload header: ${headerErr.message}`
+            : 'Invalid upload request headers.'
+        )
+      );
+      return;
+    }
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {
@@ -537,12 +569,16 @@ function uploadApkToR2WithProgress(params: {
         try {
           parsed = JSON.parse(xhr.responseText) as R2UploadResponse;
         } catch {
-          reject(new Error('R2 gateway returned an invalid JSON response.'));
+          reject(
+            new Error(
+              `R2 gateway returned an invalid JSON response (HTTP ${xhr.status}).`
+            )
+          );
           return;
         }
 
         const safeUrl = getSafeHttpUrl(parsed?.url);
-        if (!parsed || parsed.ok !== true || !safeUrl) {
+        if (!parsed || parsed.ok === false || !safeUrl) {
           reject(
             new Error(
               parsed?.error ||
@@ -565,8 +601,8 @@ function uploadApkToR2WithProgress(params: {
           key: parsed.key || LATEST_APK_STORAGE_PATH,
           size:
             typeof parsed.size === 'number' && parsed.size > 0
-              ? parsed.size
-              : file.size,
+              ? Math.round(parsed.size)
+              : Math.round(file.size),
         });
       } else {
         let details = xhr.responseText || xhr.statusText;
@@ -576,14 +612,34 @@ function uploadApkToR2WithProgress(params: {
         } catch {
           // keep raw response text
         }
-        reject(new Error(`R2 upload failed (${xhr.status}): ${details}`));
+        if (xhr.status === 413) {
+          reject(
+            new Error(
+              `APK file exceeds Cloudflare Worker upload limit (${formatFileSize(file.size)}).`
+            )
+          );
+          return;
+        }
+        reject(new Error(`R2 upload failed (HTTP ${xhr.status}): ${details}`));
       }
     };
 
     xhr.onerror = () => {
-      reject(
-        new Error('Network error while uploading APK to Cloudflare R2 Media Gateway.')
-      );
+      const origin =
+        typeof window !== 'undefined' ? window.location.origin : '';
+      const isProdOrigin = origin === 'https://uchatsocial.pages.dev';
+      const hint = isProdOrigin
+        ? 'Check your internet connection or verify the file size is within Cloudflare Worker limits (100 MB on Free plan).'
+        : `Uploads to the R2 Media Gateway must be performed from https://uchatsocial.pages.dev/admin (current origin: ${origin || 'unknown'}).`;
+      reject(new Error(`R2 upload network/CORS error. ${hint}`));
+    };
+
+    xhr.onabort = () => {
+      reject(new Error('APK upload was cancelled.'));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error('APK upload timed out. Please try again.'));
     };
 
     xhr.send(file);
@@ -610,20 +666,29 @@ export async function uploadAndPublishAdminApk(
     throw new Error('Admin session expired. Please sign in again.');
   }
 
-  if (!input.file.name.toLowerCase().endsWith('.apk')) {
-    throw new Error('Please select a valid .apk file.');
+  const lowerFileName = input.file.name.toLowerCase();
+  const isValidApk =
+    lowerFileName.endsWith('.apk') ||
+    lowerFileName.includes('.apk') ||
+    input.file.type === 'application/vnd.android.package-archive';
+
+  if (!isValidApk) {
+    throw new Error('Please select a valid Android .apk file.');
   }
 
-  if (input.file.size > MAX_APK_FILE_SIZE_BYTES) {
-    throw new Error(
-      `APK file is too large (${formatFileSize(input.file.size)}). Maximum allowed size is ${MAX_APK_FILE_SIZE_MB} MB.`
-    );
+  if (input.file.size <= 0) {
+    throw new Error('Selected APK file is empty.');
   }
 
   const cleanVersion = input.versionName.trim().replace(/^v/i, '');
   if (!cleanVersion) {
     throw new Error('Enter a valid Version Name (e.g., 1.15).');
   }
+
+  const safeBuildNumber = Math.max(1, Math.floor(input.buildNumber));
+  const normalizedFileName = lowerFileName.endsWith('.apk')
+    ? input.file.name.trim()
+    : `${input.file.name.trim() || `uchat-v${cleanVersion}`}.apk`;
 
   input.onProgress({
     percent: 1,
@@ -648,9 +713,9 @@ export async function uploadAndPublishAdminApk(
     'uchat_admin_publish_apk_release',
     {
       p_version_name: cleanVersion,
-      p_build_number: input.buildNumber,
-      p_file_name: input.file.name,
-      p_file_size_bytes: uploaded.size,
+      p_build_number: safeBuildNumber,
+      p_file_name: normalizedFileName,
+      p_file_size_bytes: Math.round(uploaded.size),
       p_download_url: versionedDownloadUrl,
       p_storage_path: LATEST_APK_STORAGE_PATH,
       p_release_notes: input.releaseNotes.trim(),
@@ -679,9 +744,9 @@ export async function uploadAndPublishAdminApk(
 
   return {
     version_name: cleanVersion,
-    build_number: input.buildNumber,
-    file_name: input.file.name,
-    file_size_bytes: uploaded.size,
+    build_number: safeBuildNumber,
+    file_name: normalizedFileName,
+    file_size_bytes: Math.round(uploaded.size),
     download_url: versionedDownloadUrl,
     storage_path: LATEST_APK_STORAGE_PATH,
     release_notes: input.releaseNotes.trim() || null,

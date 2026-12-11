@@ -167,6 +167,7 @@ export function AdminPage({ onNavigate }: AdminPageProps) {
         fileInputRef.current.value = '';
       }
     } catch (err) {
+      setUploadProgress(null);
       setUploadError(err instanceof Error ? err.message : 'APK upload failed.');
     } finally {
       setUploading(false);
